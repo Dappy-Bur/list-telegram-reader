@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f2eb">
+  <title>Лист — читалка книг</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C9 4.5 5.5 4 2.5 5v13c3-1 6.5-.5 9.5 1.5 3-2 6.5-2.5 9.5-1.5V5c-3-1-6.5-.5-9.5 1.5Zm0 0v13"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3.5h11l3 3V20H5zM8 9h8M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 10v7m4-7v7"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 20 4.5-1 11-11-3.5-3.5-11 11zM14 6l3.5 3.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+</svg>
+<header class="topbar">
+  <button id="brand" class="brand" aria-label="Лист, библиотека">
+    <span class="brand-mark"><svg class="icon"><use href="#i-book"/></svg></span>
+    <span>Лист</span>
+  </button>
+  <nav class="tabs" aria-label="Разделы">
+    <button id="tab-library" class="tab active"><svg class="icon"><use href="#i-book"/></svg><span>Библиотека</span></button>
+    <button id="tab-notes" class="tab"><svg class="icon"><use href="#i-note"/></svg><span>Заметки</span></button>
+    <button id="ui-theme-toggle" class="tab ui-theme-toggle" aria-label="Включить тёмный интерфейс" title="Тёмный интерфейс"><svg class="icon"><use href="#i-moon"/></svg></button>
+  </nav>
+</header>
+<main id="main">
+  <section id="library-view" class="view">
+    <div class="hero">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-line"></span> Личная коллекция</p>
+        <h1>Моя библиотека</h1>
+        <p class="subtitle">Ваши книги, заметки и место, на котором вы остановились.</p>
+      </div>
+      <button id="upload-button" class="primary"><svg class="icon"><use href="#i-upload"/></svg>Загрузить PDF</button>
+      <input id="file-input" type="file" accept="application/pdf,.pdf" hidden>
+    </div>
+    <div class="section-bar">
+      <h2>Все книги <span id="book-count" class="count">0</span></h2>
+      <label class="search"><svg class="icon"><use href="#i-search"/></svg><input id="book-search" placeholder="Поиск книги" type="search"></label>
+    </div>
+    <div id="book-grid" class="book-grid"></div>
+    <div id="empty-library" class="empty" hidden>
+      <div class="empty-icon"><svg class="icon"><use href="#i-book"/></svg></div>
+      <h2>Здесь появятся книги</h2>
+      <p>Выберите PDF на устройстве. Книги и заметки сохраняются в этом приложении на вашем устройстве.</p>
+      <button id="empty-upload" class="secondary">Выбрать PDF</button>
+    </div>
+    <div class="backup-actions">
+      <p class="subtitle">Книги хранятся на этом устройстве. Сохраните копию для переноса или восстановления.</p>
+      <button id="export-backup" class="secondary">Сохранить копию</button>
+      <button id="import-backup" class="secondary">Восстановить копию</button>
+      <input id="backup-input" type="file" accept="application/json,.json" hidden>
+    </div>
+  </section>
+  <section id="notes-view" class="view" hidden>
+    <div class="hero">
+      <div><p class="eyebrow"><span class="eyebrow-line"></span> Записная книжка</p>
+        <h1>Мои заметки</h1><p class="subtitle">Мысли и закладки, привязанные к страницам книг.</p></div>
+    </div>
+    <div id="notes-list" class="notes-list"></div>
+    <div id="empty-notes" class="empty" hidden><div class="empty-icon"><svg class="icon"><use href="#i-note"/></svg></div>
+      <h2>Пока нет заметок</h2><p>Откройте книгу и добавьте заметку к нужной странице.</p></div>
+  </section>
+  <section id="reader-view" class="view reader" hidden>
+    <div class="reader-heading">
+      <button id="back-library" class="ghost"><svg class="icon"><use href="#i-arrow"/></svg>Библиотека</button>
+      <div class="reader-title-row"><h2 id="reader-title"></h2>
+        <div class="reader-actions">
+          <button id="add-note" class="secondary" aria-label="Добавить заметку"><svg class="icon"><use href="#i-plus"/></svg><span>Заметка</span></button>
+          <button id="settings-toggle" class="square" aria-label="Настройки чтения" aria-expanded="false"><svg class="icon"><use href="#i-settings"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div id="settings-panel" class="settings-panel" hidden>
+      <h3>Настройки чтения</h3>
+      <div class="setting-row"><span>Интерфейс</span><button id="reader-ui-theme" class="secondary">Тёмный режим</button></div>
+      <div class="setting-row"><span>Фон</span><div id="themes" class="theme-options">
+        <button data-theme="paper" class="theme-choice paper" aria-label="Бумажный">Бумага</button>
+        <button data-theme="sepia" class="theme-choice sepia" aria-label="Сепия">Сепия</button>
+        <button data-theme="night" class="theme-choice night" aria-label="Ночной">Ночь</button>
+      </div></div>
+      <div class="setting-row"><label for="brightness">Яркость</label>
+        <div class="range-wrap"><input id="brightness" type="range" min="40" max="120" step="1"><output id="brightness-value"></output></div></div>
+      <div class="setting-row"><span>Режим</span><div class="segmented">
+        <button data-mode="text">Текст</button><button data-mode="pdf">PDF</button></div></div>
+      <div class="setting-row"><span id="size-label">Размер текста</span><div class="stepper">
+        <button id="size-minus" aria-label="Уменьшить">−</button><output id="size-value"></output>
+        <button id="size-plus" aria-label="Увеличить">+</button></div></div>
+      <p class="setting-hint">Режим PDF сохраняет рисунки и исходную верстку. В текстовом режиме размер шрифта меняется.</p>
+      <p class="setting-hint">Листайте свайпом влево и вправо. Двойной тап по странице возвращает в библиотеку.</p>
+    </div>
+    <div id="reading-surface" class="reading-surface paper">
+      <div id="page-content" class="page-content" aria-live="polite"></div>
+      <div id="page-notes" class="page-notes"></div>
+    </div>
+    <div class="page-controls">
+      <button id="prev-page" class="square" aria-label="Предыдущая страница"><svg class="icon"><use href="#i-arrow"/></svg></button>
+      <form id="page-form" class="page-form"><label for="page-input">Страница</label>
+        <input id="page-input" type="number" min="1" value="1" inputmode="numeric" aria-label="Номер страницы">
+        <span id="page-total"></span></form>
+      <button id="next-page" class="square" aria-label="Следующая страница"><svg class="icon"><use href="#i-next"/></svg></button>
+      <button id="hide-chrome" class="chrome-button" aria-label="Скрыть панели" title="Скрыть панели"><svg class="icon"><use href="#i-down"/></svg></button>
+    </div>
+    <button id="show-chrome" class="show-chrome" aria-label="Показать панели" title="Показать панели"><svg class="icon"><use href="#i-up"/></svg></button>
+  </section>
+</main>
+<dialog id="note-dialog">
+  <form id="note-form">
+    <h2 id="note-heading">Заметка</h2><p id="note-context" class="subtitle"></p>
+    <label for="note-text">Текст заметки</label><textarea id="note-text" maxlength="5000" rows="6" required></textarea>
+    <div class="dialog-actions"><button type="button" class="secondary" id="cancel-note">Отмена</button>
+      <button type="submit" class="primary">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog id="confirm-dialog">
+  <form method="dialog"><h2 id="confirm-title">Удалить?</h2><p id="confirm-text" class="subtitle"></p>
+    <div class="dialog-actions"><button value="cancel" class="secondary">Отмена</button>
+      <button value="confirm" class="danger">Удалить</button></div></form>
+</dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

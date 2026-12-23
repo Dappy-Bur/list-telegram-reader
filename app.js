@@ -1,0 +1,622 @@
+import * as pdfjs from "./vendor/pdfjs/legacy/build/pdf.mjs";
+import {localApi, readBookFile} from "./storage.js";
+
+pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdfjs/legacy/build/pdf.worker.mjs", import.meta.url).href;
+const $ = id => document.getElementById(id);
+const tg = window.Telegram?.WebApp;
+const initData = tg?.initData || "";
+if (initData) { tg.ready(); tg.expand(); }
+const state = {
+  books: [], notes: [], settings: {theme: "paper", brightness: 100, fontSize: 18, mode: "text", uiTheme: "light"},
+  view: "library", book: null, pdf: null, page: 1, effectiveMode: "text", zoom: 100,
+  openSeq: 0, renderSeq: 0, renderTask: null, noteContext: null, immersive: false
+};
+let toastTimer, settingsTimer, resizeTimer, chromeTimer, tapTimer, lastTap = 0, requestedFullscreen = false;
+let progressQueue = Promise.resolve(), settingsQueue = Promise.resolve();
+
+function toast(message) {
+  $("toast").textContent = message;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").hidden = true, 3500);
+}
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", "#i-" + name);
+  svg.append(use);
+  return svg;
+}
+function action(label, cls, fn, iconName) {
+  const b = el("button", cls);
+  b.type = "button";
+  if (iconName) b.append(icon(iconName));
+  if (label) b.append(document.createTextNode(label));
+  b.addEventListener("click", fn);
+  return b;
+}
+async function api(path, options = {}) {
+  return localApi(path, options);
+}
+function json(method, data) {
+  return {method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)};
+}
+function report(err) { console.error(err); toast(err.message || "Что-то пошло не так."); }
+function show(view) {
+  const previous = state.view;
+  state.view = view;
+  document.body.classList.toggle("reading", view === "reader");
+  if (initData && tg?.isVersionAtLeast?.("8.0")) {
+    try {
+      if (view === "reader" && previous !== "reader" && !tg.isFullscreen) {
+        tg.requestFullscreen(); requestedFullscreen = true;
+      } else if (view !== "reader" && requestedFullscreen) {
+        if (tg.isFullscreen) tg.exitFullscreen();
+        requestedFullscreen = false;
+      }
+    } catch (_) {}
+  }
+  for (const name of ["library", "notes", "reader"]) $(name + "-view").hidden = name !== view;
+  $("tab-library").classList.toggle("active", view !== "notes");
+  $("tab-notes").classList.toggle("active", view === "notes");
+  if (initData && tg?.BackButton) {
+    if (view === "library") tg.BackButton.hide();
+    else tg.BackButton.show();
+  }
+  window.scrollTo(0, 0);
+}
+function setChrome(visible, immersive = state.immersive) {
+  clearTimeout(chromeTimer);
+  state.immersive = immersive;
+  $("reader-view").classList.toggle("chrome-hidden", !visible);
+  if (!visible) {
+    $("settings-panel").hidden = true;
+    $("settings-toggle").setAttribute("aria-expanded", "false");
+  }
+}
+function flashChrome() {
+  if (!state.immersive) return;
+  setChrome(true, true);
+  chromeTimer = setTimeout(() => {
+    if ($("settings-panel").hidden && !document.querySelector("dialog[open]")) setChrome(false, true);
+  }, 2500);
+}
+function ask(title, text, label = "Удалить") {
+  const dialog = $("confirm-dialog");
+  $("confirm-title").textContent = title;
+  $("confirm-text").textContent = text;
+  $("confirm-dialog").querySelector('[value="confirm"]').textContent = label;
+  dialog.returnValue = "";
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), {once: true});
+    dialog.showModal();
+  });
+}
+const covers = ["#35664e", "#6a536b", "#876342", "#3b6070", "#76544c", "#536441"];
+function coverColor(id) {
+  let hash = 0;
+  for (const c of id) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+  return covers[hash % covers.length];
+}
+function renderLibrary() {
+  const grid = $("book-grid");
+  grid.replaceChildren();
+  $("book-count").textContent = state.books.length;
+  const query = $("book-search").value.trim().toLocaleLowerCase("ru");
+  const books = state.books.filter(b => b.title.toLocaleLowerCase("ru").includes(query));
+  $("empty-library").hidden = books.length > 0;
+  const emptyTitle = $("empty-library").querySelector("h2");
+  emptyTitle.textContent = query ? "Ничего не найдено" : "Здесь появятся книги";
+  $("empty-upload").hidden = !!query;
+  for (const book of books) {
+    const card = el("article", "book-card");
+    const cover = el("div", "cover");
+    cover.style.setProperty("--cover", coverColor(book.id));
+    cover.append(el("span", "cover-title", book.title));
+    const body = el("div", "card-body");
+    const percent = Math.round(book.page / book.pages * 100);
+    const track = el("div", "progress-track");
+    const fill = el("div", "progress-fill");
+    fill.style.width = percent + "%";
+    track.append(fill);
+    const meta = el("div", "card-meta");
+    meta.append(el("span", "", `${book.page} / ${book.pages} стр.`), el("span", "", percent + "%"));
+    const actions = el("div", "card-actions");
+    actions.append(action(book.page > 1 ? "Продолжить" : "Читать", "secondary", () => openBook(book.id).catch(report)));
+    const del = action("", "square", async () => {
+      if (!await ask("Удалить книгу?", `«${book.title}» и все её заметки будут удалены.`)) return;
+      try {
+        await api("/books/" + book.id, {method: "DELETE"});
+        await loadLibrary();
+        toast("Книга удалена.");
+      } catch (e) { report(e); }
+    }, "trash");
+    del.title = "Удалить книгу";
+    del.setAttribute("aria-label", "Удалить " + book.title);
+    actions.append(del);
+    body.append(el("h3", "card-title", book.title), track, meta, actions);
+    card.append(cover, body);
+    grid.append(card);
+  }
+}
+async function loadLibrary() {
+  state.books = await api("/books");
+  renderLibrary();
+}
+async function goLibrary() {
+  clearTimeout(tapTimer); clearTimeout(chromeTimer);
+  state.openSeq++;
+  state.renderSeq++;
+  if (state.renderTask) { try { state.renderTask.cancel(); } catch (_) {} state.renderTask = null; }
+  if (state.pdf) { const pdf = state.pdf; state.pdf = null; pdf.loadingTask.destroy().catch(() => {}); }
+  state.book = null;
+  $("settings-panel").hidden = true;
+  $("settings-toggle").setAttribute("aria-expanded", "false");
+  show("library");
+  await progressQueue;
+  await loadLibrary();
+}
+async function goNotes() {
+  clearTimeout(tapTimer); clearTimeout(chromeTimer);
+  if (state.view === "reader") {
+    state.openSeq++; state.renderSeq++;
+    if (state.renderTask) { try { state.renderTask.cancel(); } catch (_) {} state.renderTask = null; }
+    if (state.pdf) { const pdf = state.pdf; state.pdf = null; pdf.loadingTask.destroy().catch(() => {}); }
+    state.book = null;
+  }
+  show("notes");
+  state.notes = await api("/notes");
+  renderNotes();
+}
+function noteCard(note, compact = false) {
+  const card = el("article", "note-card");
+  card.append(el("div", "note-meta", `${note.book_title} · стр. ${note.page}`), el("p", "", note.text));
+  const actions = el("div", "note-actions");
+  if (!compact) actions.append(action("К странице", "secondary", () => openBook(note.book_id, note.page).catch(report), "next"));
+  actions.append(action("Изменить", "secondary", () => editNote(note), "edit"));
+  actions.append(action("Удалить", "secondary", async () => {
+    if (!await ask("Удалить заметку?", "Это действие нельзя отменить.")) return;
+    try { await api("/notes/" + note.id, {method: "DELETE"}); await refreshNotes(); toast("Заметка удалена."); }
+    catch (e) { report(e); }
+  }, "trash"));
+  card.append(actions);
+  return card;
+}
+function renderNotes() {
+  $("notes-list").replaceChildren(...state.notes.map(n => noteCard(n)));
+  $("empty-notes").hidden = state.notes.length > 0;
+}
+async function refreshNotes() {
+  if (state.view === "notes") { state.notes = await api("/notes"); renderNotes(); }
+  if (state.view === "reader" && state.book) await renderPageNotes();
+}
+async function renderPageNotes() {
+  const bookId = state.book?.id, page = state.page;
+  if (!bookId) return;
+  const notes = await api("/books/" + bookId + "/notes");
+  if (state.view !== "reader" || state.book?.id !== bookId || state.page !== page) return;
+  const current = notes.filter(n => n.page === page);
+  const area = $("page-notes");
+  area.replaceChildren();
+  if (current.length) area.append(el("h3", "", "Заметки к странице"));
+  area.append(...current.map(n => noteCard(n, true)));
+}
+function editNote(note = null) {
+  if (!note && !state.book) return;
+  state.noteContext = note ? {id: note.id} : {bookId: state.book.id, page: state.page};
+  $("note-heading").textContent = note ? "Изменить заметку" : "Новая заметка";
+  $("note-context").textContent = note ? `${note.book_title} · стр. ${note.page}` : `${state.book.title} · стр. ${state.page}`;
+  $("note-text").value = note?.text || "";
+  $("note-dialog").showModal();
+  $("note-text").focus();
+}
+$("note-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const ctx = state.noteContext, text = $("note-text").value.trim();
+  if (!ctx || !text) return;
+  try {
+    if (ctx.id) await api("/notes/" + ctx.id, json("PATCH", {text}));
+    else await api("/books/" + ctx.bookId + "/notes", json("POST", {page: ctx.page, text}));
+    $("note-dialog").close();
+    await refreshNotes();
+    toast("Заметка сохранена.");
+  } catch (e) { report(e); }
+});
+$("cancel-note").onclick = () => $("note-dialog").close();
+
+async function upload(file) {
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
+    toast("Выберите PDF-файл."); return;
+  }
+  const btn = $("upload-button");
+  btn.disabled = true;
+  try {
+    toast("Загружаем книгу…");
+    const book = await api("/books", {method: "POST", headers: {
+      "Content-Type": "application/pdf", "X-File-Name": encodeURIComponent(file.name)
+    }, body: file});
+    await loadLibrary();
+    toast("Книга добавлена.");
+    await openBook(book.id);
+  } catch (e) { report(e); }
+  finally { btn.disabled = false; $("file-input").value = ""; }
+}
+$("upload-button").onclick = $("empty-upload").onclick = () => $("file-input").click();
+$("file-input").onchange = e => upload(e.target.files[0]);
+
+function encodeFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+$("export-backup").onclick = async () => {
+  const button = $("export-backup"); button.disabled = true;
+  try {
+    const books = await api("/books"), notes = await api("/notes");
+    const entries = [];
+    for (const book of books) entries.push({...book, pdf: await encodeFile(await readBookFile(book.id)), notes: notes.filter(n => n.book_id === book.id)});
+    const blob = new Blob([JSON.stringify({format: "list-backup-v1", books: entries})], {type: "application/json"});
+    const url = URL.createObjectURL(blob), link = document.createElement("a");
+    link.href = url; link.download = "list-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+    link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+    toast("Копия подготовлена.");
+  } catch (e) { report(e); } finally { button.disabled = false; }
+};
+$("import-backup").onclick = () => $("backup-input").click();
+$("backup-input").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 200 * 1024 * 1024) throw new Error("Копия слишком большая для импорта.");
+    const backup = JSON.parse(await file.text());
+    if (backup.format !== "list-backup-v1" || !Array.isArray(backup.books) || backup.books.length > 500) throw new Error("Неверный формат копии.");
+    if (!await ask("Восстановить копию?", "Книги и заметки будут добавлены к текущим. Повторный импорт создаст дубликаты.", "Добавить")) return;
+    for (const entry of backup.books) {
+      if (typeof entry.title !== "string" || typeof entry.pdf !== "string" || !Array.isArray(entry.notes)) throw new Error("Неверная запись в копии.");
+      const binary = atob(entry.pdf), bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+      const name = entry.title.slice(0, 180) + ".pdf";
+      const book = await api("/books", {method: "POST", headers: {"X-File-Name": encodeURIComponent(name)}, body: new Blob([bytes], {type: "application/pdf"})});
+      if (Number.isInteger(entry.page) && entry.page >= 1 && entry.page <= book.pages) await api("/books/" + book.id, json("PATCH", {page: entry.page}));
+      for (const note of entry.notes) {
+        if (Number.isInteger(note.page) && note.page >= 1 && note.page <= book.pages && typeof note.text === "string")
+          await api("/books/" + book.id + "/notes", json("POST", {page: note.page, text: note.text}));
+      }
+    }
+    toast("Копия восстановлена.");
+  } catch (e) { report(e); } finally { await loadLibrary().catch(report); }
+};
+document.addEventListener("dragover", e => { if (state.view === "library") e.preventDefault(); });
+document.addEventListener("drop", e => {
+  if (state.view === "library") { e.preventDefault(); upload(e.dataTransfer.files[0]); }
+});
+
+async function openBook(id, requestedPage = null) {
+  const book = state.books.find(b => b.id === id);
+  if (!book) { toast("Книга не найдена."); return; }
+  const seq = ++state.openSeq;
+  state.renderSeq++;
+  if (state.renderTask) { try { state.renderTask.cancel(); } catch (_) {} state.renderTask = null; }
+  if (state.pdf) { const old = state.pdf; state.pdf = null; old.loadingTask.destroy().catch(() => {}); }
+  state.book = book;
+  state.page = Math.max(1, Math.min(book.pages, Number(requestedPage) || book.page));
+  state.zoom = 100;
+  setChrome(true, false);
+  $("reader-title").textContent = book.title;
+  $("page-content").replaceChildren(el("p", "subtitle", "Открываем книгу…"));
+  $("page-notes").replaceChildren();
+  $("settings-panel").hidden = true;
+  $("settings-toggle").setAttribute("aria-expanded", "false");
+  show("reader");
+  $("reading-surface").scrollTop = 0;
+  $("reading-surface").scrollLeft = 0;
+  applySettings();
+  updateControls();
+  try {
+    const bytes = new Uint8Array(await (await readBookFile(id)).arrayBuffer());
+    if (seq !== state.openSeq) return;
+    const asset = path => new URL("./vendor/pdfjs/" + path, import.meta.url).href;
+    const pdf = await pdfjs.getDocument({data: bytes, isEvalSupported: false, cMapUrl: asset("cmaps/"),
+      cMapPacked: true, standardFontDataUrl: asset("standard_fonts/"), wasmUrl: asset("wasm/")}).promise;
+    if (seq !== state.openSeq) { await pdf.loadingTask.destroy(); return; }
+    state.pdf = pdf;
+    if (requestedPage !== null) saveProgress();
+    await renderPage();
+    await renderPageNotes();
+  } catch (e) {
+    if (seq === state.openSeq) {
+      $("page-content").replaceChildren(el("p", "", "Не удалось открыть PDF."));
+      report(e);
+    }
+  }
+}
+function saveProgress() {
+  if (!state.book) return;
+  const id = state.book.id, page = state.page;
+  state.book.page = page;
+  progressQueue = progressQueue.catch(() => {}).then(() =>
+    api("/books/" + id, {...json("PATCH", {page}), keepalive: true})
+  ).catch(report);
+}
+function updateControls() {
+  const total = state.book?.pages || 1;
+  $("page-input").value = state.page;
+  $("page-input").max = total;
+  $("page-total").textContent = "из " + total;
+  $("prev-page").disabled = state.page <= 1;
+  $("next-page").disabled = state.page >= total;
+}
+async function goPage(page) {
+  if (!state.book || !state.pdf) return;
+  page = Math.max(1, Math.min(state.book.pages, Math.trunc(Number(page) || 1)));
+  if (page === state.page) { updateControls(); return; }
+  state.page = page;
+  $("reading-surface").scrollTop = 0;
+  $("reading-surface").scrollLeft = 0;
+  flashChrome();
+  saveProgress(); updateControls();
+  await renderPage();
+  await renderPageNotes();
+}
+function textParagraphs(items) {
+  const paragraphs = [];
+  let text = "", previousY = null, previousHeight = 0, lineEnded = false;
+  for (const item of items) {
+    if (typeof item.str !== "string") continue;
+    const y = item.transform?.[5], height = Math.abs(item.height || 0);
+    if (lineEnded && previousY !== null && y !== undefined &&
+        Math.abs(y - previousY) > Math.max(10, previousHeight * 1.65) && text.trim()) {
+      paragraphs.push(text.trim()); text = "";
+    }
+    const str = item.str;
+    if (str) {
+      if (text && !/\s$/.test(text) && !/^[,.;:!?%)»]/.test(str)) text += " ";
+      text += str;
+      previousY = y ?? previousY;
+      previousHeight = height || previousHeight;
+    }
+    lineEnded = !!item.hasEOL;
+  }
+  if (text.trim()) paragraphs.push(text.trim());
+  return paragraphs;
+}
+async function renderPage() {
+  if (!state.pdf) return;
+  const seq = ++state.renderSeq, pageNumber = state.page, pdf = state.pdf;
+  if (state.renderTask) { try { state.renderTask.cancel(); } catch (_) {} state.renderTask = null; }
+  const content = $("page-content");
+  content.className = "page-content";
+  content.replaceChildren(el("p", "subtitle", "Загрузка страницы…"));
+  try {
+    const page = await pdf.getPage(pageNumber);
+    if (seq !== state.renderSeq) return;
+    let mode = state.settings.mode;
+    if (mode === "text") {
+      const data = await page.getTextContent();
+      if (seq !== state.renderSeq) return;
+      const paragraphs = textParagraphs(data.items);
+      if (paragraphs.join("").trim().length > 0) {
+        const text = el("div", "reading-text");
+        text.append(...paragraphs.map(p => el("p", "", p)));
+        content.replaceChildren(text);
+      } else {
+        mode = "pdf";
+        toast("На странице нет текстового слоя. Показан оригинал.");
+      }
+    }
+    state.effectiveMode = mode;
+    applySettings();
+    if (mode === "pdf") {
+      content.className = "page-content pdf-content";
+      const canvas = el("canvas");
+      content.replaceChildren(canvas);
+      const base = page.getViewport({scale: 1});
+      const surface = $("reading-surface");
+      const width = Math.max(100, surface.clientWidth - 24);
+      const height = Math.max(100, surface.clientHeight - 24);
+      const fit = Math.min(width / base.width, height / base.height);
+      const viewport = page.getViewport({scale: fit * state.zoom / 100});
+      const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(16000000 / (viewport.width * viewport.height)));
+      canvas.width = Math.floor(viewport.width * ratio);
+      canvas.height = Math.floor(viewport.height * ratio);
+      canvas.style.width = viewport.width + "px";
+      canvas.style.height = viewport.height + "px";
+      const task = page.render({canvasContext: canvas.getContext("2d"), viewport,
+        transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null});
+      state.renderTask = task;
+      await task.promise;
+      if (seq === state.renderSeq) state.renderTask = null;
+    }
+  } catch (e) {
+    if (seq !== state.renderSeq || e.name === "RenderingCancelledException") return;
+    content.replaceChildren(el("p", "", "Не удалось отобразить страницу."));
+    report(e);
+  }
+}
+$("page-form").onsubmit = e => { e.preventDefault(); goPage($("page-input").value).catch(report); $("page-input").blur(); };
+$("prev-page").onclick = () => goPage(state.page - 1).catch(report);
+$("next-page").onclick = () => goPage(state.page + 1).catch(report);
+document.addEventListener("keydown", e => {
+  if (state.view !== "reader" || /INPUT|TEXTAREA|BUTTON/.test(e.target.tagName) || document.querySelector("dialog[open]")) return;
+  if (e.key === "ArrowLeft") goPage(state.page - 1).catch(report);
+  if (e.key === "ArrowRight") goPage(state.page + 1).catch(report);
+});
+$("add-note").onclick = () => editNote();
+$("settings-toggle").onclick = () => {
+  clearTimeout(chromeTimer);
+  const panel = $("settings-panel");
+  panel.hidden = !panel.hidden;
+  $("settings-toggle").setAttribute("aria-expanded", String(!panel.hidden));
+};
+function applySettings() {
+  const s = state.settings;
+  document.documentElement.dataset.uiTheme = s.uiTheme || "light";
+  $("reader-view").dataset.uiTheme = s.uiTheme || "light";
+  const dark = s.uiTheme === "dark";
+  if (initData) {
+    try {
+      tg.setHeaderColor(dark ? "#202722" : "#f9f7f1");
+      tg.setBackgroundColor(dark ? "#181d1a" : "#f5f2eb");
+    } catch (_) {}
+  }
+  const themeButton = $("ui-theme-toggle");
+  themeButton.querySelector("use").setAttribute("href", dark ? "#i-sun" : "#i-moon");
+  themeButton.setAttribute("aria-label", dark ? "Включить светлый интерфейс" : "Включить тёмный интерфейс");
+  themeButton.title = dark ? "Светлый интерфейс" : "Тёмный интерфейс";
+  $("reader-ui-theme").textContent = dark ? "Светлый режим" : "Тёмный режим";
+  $("reader-view").dataset.theme = s.theme;
+  $("reading-surface").className = "reading-surface " + s.theme + (state.zoom > 100 && state.effectiveMode === "pdf" ? " zoomed" : "");
+  $("reading-surface").style.setProperty("--brightness", s.brightness / 100);
+  $("reading-surface").style.setProperty("--font-size", s.fontSize + "px");
+  $("brightness").value = s.brightness;
+  $("brightness-value").textContent = s.brightness + "%";
+  document.querySelectorAll("[data-theme]").forEach(b => {
+    b.classList.toggle("selected", b.dataset.theme === s.theme);
+    b.setAttribute("aria-pressed", String(b.dataset.theme === s.theme));
+  });
+  document.querySelectorAll("[data-mode]").forEach(b => {
+    b.classList.toggle("selected", b.dataset.mode === s.mode);
+    b.setAttribute("aria-pressed", String(b.dataset.mode === s.mode));
+  });
+  const pdfMode = state.effectiveMode === "pdf";
+  $("size-label").textContent = pdfMode ? "Масштаб PDF" : "Размер текста";
+  $("size-value").textContent = pdfMode ? state.zoom + "%" : s.fontSize;
+  $("size-minus").disabled = pdfMode ? state.zoom <= 75 : s.fontSize <= 12;
+  $("size-plus").disabled = pdfMode ? state.zoom >= 200 : s.fontSize >= 36;
+}
+function queueSettings() {
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(flushSettings, 250);
+}
+function flushSettings() {
+  if (!settingsTimer) return;
+  clearTimeout(settingsTimer);
+  settingsTimer = null;
+  const values = {...state.settings};
+  settingsQueue = settingsQueue.catch(() => {}).then(() =>
+    api("/settings", {...json("PATCH", values), keepalive: true})
+  ).catch(report);
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushSettings(); });
+window.addEventListener("pagehide", flushSettings);
+function toggleUiTheme() {
+  state.settings.uiTheme = state.settings.uiTheme === "dark" ? "light" : "dark";
+  applySettings(); queueSettings();
+}
+$("ui-theme-toggle").onclick = $("reader-ui-theme").onclick = toggleUiTheme;
+document.querySelectorAll("[data-theme]").forEach(b => b.onclick = () => {
+  state.settings.theme = b.dataset.theme; applySettings(); queueSettings();
+});
+document.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
+  state.settings.mode = b.dataset.mode; state.effectiveMode = b.dataset.mode;
+  applySettings(); queueSettings(); renderPage().catch(report);
+});
+$("brightness").oninput = e => {
+  state.settings.brightness = Number(e.target.value); applySettings(); queueSettings();
+};
+function resizeText(delta) {
+  if (state.effectiveMode === "pdf") {
+    state.zoom = Math.max(75, Math.min(200, state.zoom + delta * 5));
+    applySettings(); renderPage().catch(report);
+  } else {
+    state.settings.fontSize = Math.max(12, Math.min(36, state.settings.fontSize + delta));
+    applySettings(); queueSettings();
+  }
+}
+$("size-minus").onclick = () => resizeText(-1);
+$("size-plus").onclick = () => resizeText(1);
+$("hide-chrome").onclick = () => setChrome(false, true);
+$("show-chrome").onclick = () => setChrome(true, false);
+let touchOrigin = null, suppressTapUntil = 0, lastTouchTap = null;
+const surface = $("reading-surface");
+surface.addEventListener("touchstart", e => {
+  if (e.touches.length !== 1 || e.target.closest("button, input, textarea")) { touchOrigin = null; return; }
+  touchOrigin = {x: e.touches[0].clientX, y: e.touches[0].clientY, time: Date.now()};
+}, {passive: true});
+surface.addEventListener("touchend", e => {
+  if (!touchOrigin || !e.changedTouches.length) return;
+  const origin = touchOrigin;
+  const x = e.changedTouches[0].clientX, y = e.changedTouches[0].clientY;
+  const dx = x - origin.x, dy = y - origin.y;
+  touchOrigin = null;
+  if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+    if (state.effectiveMode === "pdf" && state.zoom > 100) return;
+    lastTouchTap = null;
+    if (e.cancelable) e.preventDefault();
+    suppressTapUntil = Date.now() + 500;
+    clearTimeout(tapTimer); lastTap = 0;
+    goPage(state.page + (dx < 0 ? 1 : -1)).catch(report);
+  } else if (Math.abs(dx) < 15 && Math.abs(dy) < 15 && Date.now() - origin.time < 500) {
+    const now = Date.now();
+    if (lastTouchTap && now - lastTouchTap.time < 300 &&
+        Math.hypot(x - lastTouchTap.x, y - lastTouchTap.y) < 35) {
+      if (e.cancelable) e.preventDefault();
+      suppressTapUntil = now + 500;
+      clearTimeout(tapTimer); lastTap = 0; lastTouchTap = null;
+      window.getSelection()?.removeAllRanges();
+      goLibrary().catch(report);
+    } else lastTouchTap = {x, y, time: now};
+  }
+}, {passive: false});
+surface.addEventListener("touchcancel", () => { touchOrigin = null; });
+$("page-content").addEventListener("click", e => {
+  if (Date.now() < suppressTapUntil || e.target.closest("button, input, textarea")) return;
+  const now = Date.now();
+  if (lastTap && now - lastTap < 300) {
+    clearTimeout(tapTimer); lastTap = 0;
+    window.getSelection()?.removeAllRanges();
+    goLibrary().catch(report);
+    return;
+  }
+  if (window.getSelection()?.toString()) return;
+  lastTap = now;
+  tapTimer = setTimeout(() => {
+    const hidden = $("reader-view").classList.contains("chrome-hidden");
+    setChrome(hidden, !hidden);
+    lastTap = 0;
+  }, 300);
+});
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (state.view === "reader" && state.effectiveMode === "pdf") renderPage().catch(report);
+  }, 250);
+});
+$("brand").onclick = $("tab-library").onclick = $("back-library").onclick = () => goLibrary().catch(report);
+if (initData && tg?.BackButton) tg.BackButton.onClick(() => goLibrary().catch(report));
+$("tab-notes").onclick = () => goNotes().catch(report);
+$("book-search").oninput = renderLibrary;
+
+async function init() {
+  try {
+    const [books, settings] = await Promise.all([api("/books"), api("/settings")]);
+    state.books = books; state.settings = settings;
+    applySettings();
+    renderLibrary();
+    const params = new URLSearchParams(location.search);
+    const id = params.get("book");
+    if (id) {
+      const page = params.has("page") ? Number(params.get("page")) : null;
+      await openBook(id, page);
+      params.delete("book"); params.delete("page");
+      history.replaceState(null, "", location.pathname + (params.size ? "?" + params : "") + location.hash);
+    }
+  } catch (e) {
+    report(e);
+    $("empty-library").hidden = false;
+    $("empty-library").querySelector("p").textContent = e.message;
+  }
+}
+init();
