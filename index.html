@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f5f2eb">
+  <meta name="theme-color" content="#f6effc">
   <title>Лист — читалка книг</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="./style.css">
@@ -77,12 +77,7 @@
   </section>
   <section id="reader-view" class="view reader" hidden>
     <div class="reader-heading">
-      <button id="back-library" class="ghost"><svg class="icon"><use href="#i-arrow"/></svg>Библиотека</button>
       <div class="reader-title-row"><h2 id="reader-title"></h2>
-        <div class="reader-actions">
-          <button id="add-note" class="secondary" aria-label="Добавить заметку"><svg class="icon"><use href="#i-plus"/></svg><span>Заметка</span></button>
-          <button id="settings-toggle" class="square" aria-label="Настройки чтения" aria-expanded="false"><svg class="icon"><use href="#i-settings"/></svg></button>
-        </div>
       </div>
     </div>
     <div id="settings-panel" class="settings-panel" hidden>
@@ -91,6 +86,9 @@
       <div class="setting-row"><span>Фон</span><div id="themes" class="theme-options">
         <button data-theme="paper" class="theme-choice paper" aria-label="Бумажный">Бумага</button>
         <button data-theme="sepia" class="theme-choice sepia" aria-label="Сепия">Сепия</button>
+        <button data-theme="lavender" class="theme-choice lavender">Лаванда</button>
+        <button data-theme="pink" class="theme-choice pink">Розовый</button>
+        <button data-theme="purple" class="theme-choice purple">Фиолетовый</button>
         <button data-theme="night" class="theme-choice night" aria-label="Ночной">Ночь</button>
       </div></div>
       <div class="setting-row"><label for="brightness">Яркость</label>
@@ -108,11 +106,14 @@
       <div id="page-notes" class="page-notes"></div>
     </div>
     <div class="page-controls">
+      <button id="back-library" class="square" aria-label="Библиотека" title="Библиотека"><svg class="icon"><use href="#i-book"/></svg></button>
       <button id="prev-page" class="square" aria-label="Предыдущая страница"><svg class="icon"><use href="#i-arrow"/></svg></button>
       <form id="page-form" class="page-form"><label for="page-input">Страница</label>
         <input id="page-input" type="number" min="1" value="1" inputmode="numeric" aria-label="Номер страницы">
         <span id="page-total"></span></form>
       <button id="next-page" class="square" aria-label="Следующая страница"><svg class="icon"><use href="#i-next"/></svg></button>
+      <button id="add-note" class="square" aria-label="Добавить заметку" title="Добавить заметку"><svg class="icon"><use href="#i-plus"/></svg></button>
+      <button id="settings-toggle" class="square" aria-label="Настройки чтения" title="Настройки" aria-expanded="false"><svg class="icon"><use href="#i-settings"/></svg></button>
       <button id="hide-chrome" class="chrome-button" aria-label="Скрыть панели" title="Скрыть панели"><svg class="icon"><use href="#i-down"/></svg></button>
     </div>
     <button id="show-chrome" class="show-chrome" aria-label="Показать панели" title="Показать панели"><svg class="icon"><use href="#i-up"/></svg></button>

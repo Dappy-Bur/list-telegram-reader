@@ -6,6 +6,18 @@ const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
 const initData = tg?.initData || "";
 if (initData) { tg.ready(); tg.expand(); }
+function updateSafeAreas() {
+  for (const side of ["top", "bottom", "left", "right"]) {
+    const system = Number(tg?.safeAreaInset?.[side]) || 0;
+    const content = Number(tg?.contentSafeAreaInset?.[side]) || 0;
+    document.documentElement.style.setProperty("--app-safe-" + side, Math.max(system, content) + "px");
+  }
+}
+updateSafeAreas();
+if (initData && tg?.onEvent) {
+  for (const event of ["safeAreaChanged", "contentSafeAreaChanged", "fullscreenChanged", "viewportChanged"])
+    tg.onEvent(event, updateSafeAreas);
+}
 const state = {
   books: [], notes: [], settings: {theme: "paper", brightness: 100, fontSize: 18, mode: "text", uiTheme: "light"},
   view: "library", book: null, pdf: null, page: 1, effectiveMode: "text", zoom: 100,
@@ -101,7 +113,7 @@ function ask(title, text, label = "Удалить") {
     dialog.showModal();
   });
 }
-const covers = ["#35664e", "#6a536b", "#876342", "#3b6070", "#76544c", "#536441"];
+const covers = ["#70439a", "#a14f85", "#62448f", "#8955aa", "#a85c86", "#59447e"];
 function coverColor(id) {
   let hash = 0;
   for (const c of id) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
@@ -424,8 +436,9 @@ async function renderPage() {
       content.replaceChildren(canvas);
       const base = page.getViewport({scale: 1});
       const surface = $("reading-surface");
-      const width = Math.max(100, surface.clientWidth - 24);
-      const height = Math.max(100, surface.clientHeight - 24);
+      const padding = getComputedStyle(content);
+      const width = Math.max(100, surface.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight));
+      const height = Math.max(100, surface.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom));
       const fit = Math.min(width / base.width, height / base.height);
       const viewport = page.getViewport({scale: fit * state.zoom / 100});
       const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(16000000 / (viewport.width * viewport.height)));
@@ -467,8 +480,8 @@ function applySettings() {
   const dark = s.uiTheme === "dark";
   if (initData) {
     try {
-      tg.setHeaderColor(dark ? "#202722" : "#f9f7f1");
-      tg.setBackgroundColor(dark ? "#181d1a" : "#f5f2eb");
+      tg.setHeaderColor(dark ? "#241c30" : "#faf5ff");
+      tg.setBackgroundColor(dark ? "#1b1524" : "#f6effc");
     } catch (_) {}
   }
   const themeButton = $("ui-theme-toggle");

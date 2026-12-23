@@ -105,7 +105,7 @@ export async function localApi(path, options = {}) {
     const record = await operation('settings', 'get', owner);
     const values = {...defaults, ...(record?.value || {})};
     if (method === 'PATCH') {
-      const choices = {theme: ['paper','sepia','night'], uiTheme: ['light','dark'], mode: ['text','pdf']};
+      const choices = {theme: ['paper','sepia','lavender','pink','purple','night'], uiTheme: ['light','dark'], mode: ['text','pdf']};
       for (const [k,v] of Object.entries(data)) {
         if (choices[k]?.includes(v) || (k === 'brightness' && Number.isInteger(v) && v >= 40 && v <= 120) || (k === 'fontSize' && Number.isInteger(v) && v >= 12 && v <= 36)) values[k] = v;
         else throw new Error('Неверная настройка.');
