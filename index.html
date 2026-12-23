@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#f6effc">
   <title>Лист — читалка книг</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./style.css?v=4">
+  <script type="module" src="./app.js?v=4"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -25,6 +25,7 @@
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></symbol>
 </svg>
 <header class="topbar">
   <button id="brand" class="brand" aria-label="Лист, библиотека">
@@ -108,17 +109,63 @@
     <div class="page-controls">
       <button id="back-library" class="square" aria-label="Библиотека" title="Библиотека"><svg class="icon"><use href="#i-book"/></svg></button>
       <button id="prev-page" class="square" aria-label="Предыдущая страница"><svg class="icon"><use href="#i-arrow"/></svg></button>
-      <form id="page-form" class="page-form"><label for="page-input">Страница</label>
-        <input id="page-input" type="number" min="1" value="1" inputmode="numeric" aria-label="Номер страницы">
-        <span id="page-total"></span></form>
+      <div class="page-form"><button id="page-picker" class="square" aria-label="Выбрать страницу" title="Выбрать страницу"><span id="page-current">1</span></button>
+        <span id="page-total"></span></div>
       <button id="next-page" class="square" aria-label="Следующая страница"><svg class="icon"><use href="#i-next"/></svg></button>
       <button id="add-note" class="square" aria-label="Добавить заметку" title="Добавить заметку"><svg class="icon"><use href="#i-plus"/></svg></button>
       <button id="settings-toggle" class="square" aria-label="Настройки чтения" title="Настройки" aria-expanded="false"><svg class="icon"><use href="#i-settings"/></svg></button>
       <button id="hide-chrome" class="chrome-button" aria-label="Скрыть панели" title="Скрыть панели"><svg class="icon"><use href="#i-down"/></svg></button>
     </div>
+    <div id="reader-progress" class="reader-progress" role="progressbar" aria-label="Прогресс чтения" aria-valuemin="0" aria-valuemax="100"><span></span></div>
     <button id="show-chrome" class="show-chrome" aria-label="Показать панели" title="Показать панели"><svg class="icon"><use href="#i-up"/></svg></button>
   </section>
 </main>
+<dialog id="page-dialog" class="page-dialog">
+  <h2>Выбрать страницу</h2>
+  <form id="page-form" class="jump-form">
+    <label for="page-input">Номер страницы</label>
+    <div><input id="page-input" type="number" min="1" inputmode="numeric" required><button class="primary" type="submit">Открыть</button></div>
+  </form>
+  <div class="page-group"><button id="page-group-prev" class="square" aria-label="Предыдущая группа">‹</button>
+    <span id="page-group-label"></span><button id="page-group-next" class="square" aria-label="Следующая группа">›</button></div>
+  <div id="page-grid" class="page-grid"></div>
+  <div class="dialog-actions"><button type="button" class="secondary" data-close="page-dialog">Закрыть</button></div>
+</dialog>
+<dialog id="book-menu-dialog">
+  <h2 id="book-menu-title"></h2>
+  <p id="book-menu-progress" class="subtitle"></p>
+  <div class="book-menu-actions">
+    <button id="book-share" class="secondary">Поделиться PDF</button>
+    <button id="book-rename" class="secondary">Переименовать</button>
+    <button id="book-cover" class="secondary">Изменить обложку</button>
+    <button id="book-progress" class="secondary">Посмотреть прогресс</button>
+    <button id="book-delete" class="secondary">Удалить книгу</button>
+  </div>
+  <div class="dialog-actions"><button class="secondary" data-close="book-menu-dialog">Закрыть</button></div>
+</dialog>
+<dialog id="book-edit-dialog">
+  <form id="book-edit-form">
+    <h2>Настройки книги</h2>
+    <label for="book-title-input">Название</label><input id="book-title-input" maxlength="180" required>
+    <label for="cover-input">Обложка</label><div id="cover-preview" class="cover-preview"></div>
+    <input id="cover-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+    <div class="cover-actions"><button id="choose-cover" type="button" class="secondary">Выбрать фото</button>
+      <button id="remove-cover" type="button" class="secondary">Убрать</button></div>
+    <div class="dialog-actions"><button type="button" class="secondary" data-close="book-edit-dialog">Отмена</button>
+      <button type="submit" class="primary">Сохранить</button></div>
+  </form>
+</dialog>
+<dialog id="book-info-dialog">
+  <h2 id="book-info-title">Прогресс</h2><p id="book-info-text" class="subtitle"></p>
+  <div class="progress-track"><div id="book-info-fill" class="progress-fill"></div></div>
+  <div class="dialog-actions"><button class="secondary" data-close="book-info-dialog">Закрыть</button>
+    <button id="book-info-read" class="primary">Продолжить</button></div>
+</dialog>
+<dialog id="share-dialog">
+  <h2>Поделиться книгой</h2><p class="subtitle">На этом устройстве системная отправка файла недоступна. Сохраните PDF и прикрепите его в нужном чате Telegram.</p>
+  <div class="dialog-actions"><button class="secondary" data-close="share-dialog">Закрыть</button>
+    <a id="save-shared-file" class="primary" download>Сохранить PDF</a></div>
+</dialog>
 <dialog id="note-dialog">
   <form id="note-form">
     <h2 id="note-heading">Заметка</h2><p id="note-context" class="subtitle"></p>

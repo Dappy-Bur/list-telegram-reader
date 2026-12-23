@@ -1,5 +1,5 @@
 import * as pdfjs from "./vendor/pdfjs/legacy/build/pdf.mjs";
-import {localApi, readBookFile} from "./storage.js";
+import {localApi, readBookFile} from "./storage.js?v=4";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdfjs/legacy/build/pdf.worker.mjs", import.meta.url).href;
 const $ = id => document.getElementById(id);
@@ -133,7 +133,12 @@ function renderLibrary() {
     const card = el("article", "book-card");
     const cover = el("div", "cover");
     cover.style.setProperty("--cover", coverColor(book.id));
-    cover.append(el("span", "cover-title", book.title));
+    if (book.cover) {
+      const image = el("img", "cover-image"); image.src = book.cover; image.alt = ""; cover.append(image);
+    } else cover.append(el("span", "cover-title", book.title));
+    const more = action("", "book-more", () => openBookMenu(book), "more");
+    more.setAttribute("aria-label", "Действия с книгой " + book.title);
+    cover.append(more);
     const body = el("div", "card-body");
     const percent = Math.round(book.page / book.pages * 100);
     const track = el("div", "progress-track");
@@ -144,22 +149,124 @@ function renderLibrary() {
     meta.append(el("span", "", `${book.page} / ${book.pages} стр.`), el("span", "", percent + "%"));
     const actions = el("div", "card-actions");
     actions.append(action(book.page > 1 ? "Продолжить" : "Читать", "secondary", () => openBook(book.id).catch(report)));
-    const del = action("", "square", async () => {
-      if (!await ask("Удалить книгу?", `«${book.title}» и все её заметки будут удалены.`)) return;
-      try {
-        await api("/books/" + book.id, {method: "DELETE"});
-        await loadLibrary();
-        toast("Книга удалена.");
-      } catch (e) { report(e); }
-    }, "trash");
-    del.title = "Удалить книгу";
-    del.setAttribute("aria-label", "Удалить " + book.title);
-    actions.append(del);
     body.append(el("h3", "card-title", book.title), track, meta, actions);
     card.append(cover, body);
     grid.append(card);
   }
 }
+let selectedBook = null, shareFile = null, shareSeq = 0, shareUrl = null;
+let draftCover = null, coverSeq = 0;
+function openBookMenu(book) {
+  selectedBook = book; shareFile = null;
+  const seq = ++shareSeq;
+  $("book-menu-title").textContent = book.title;
+  $("book-menu-progress").textContent = `Страница ${book.page} из ${book.pages} · ${Math.round(book.page / book.pages * 100)}%`;
+  $("book-share").disabled = true;
+  $("book-menu-dialog").showModal();
+  readBookFile(book.id).then(blob => {
+    if (seq !== shareSeq) return;
+    const name = book.title.replace(/[\\/:*?"<>|]/g, "_") + ".pdf";
+    shareFile = new File([blob], name, {type: "application/pdf"});
+    $("book-share").disabled = false;
+  }).catch(report);
+}
+function openBookEditor(focusCover = false) {
+  if (!selectedBook) return;
+  $("book-menu-dialog").close();
+  $("book-title-input").value = selectedBook.title;
+  $("cover-input").value = "";
+  draftCover = selectedBook.cover || null;
+  ++coverSeq; renderCoverPreview();
+  $("book-edit-dialog").showModal();
+  if (!focusCover) $("book-title-input").focus();
+}
+function renderCoverPreview() {
+  const preview = $("cover-preview"); preview.replaceChildren();
+  if (draftCover) {
+    const image = el("img"); image.src = draftCover; image.alt = "Обложка"; preview.append(image);
+  } else preview.append(el("span", "", "Обложка не выбрана"));
+  $("remove-cover").disabled = !draftCover;
+}
+async function prepareCover(file) {
+  if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024)
+    throw new Error("Выберите JPG, PNG или WebP до 10 МБ.");
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image(); image.src = url; await image.decode();
+    const scale = Math.min(1, 480 / image.width, 640 / image.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const ctx = canvas.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", .82);
+  } finally { URL.revokeObjectURL(url); }
+}
+$("book-rename").onclick = () => openBookEditor();
+$("book-cover").onclick = () => openBookEditor(true);
+$("choose-cover").onclick = () => $("cover-input").click();
+$("remove-cover").onclick = () => { ++coverSeq; draftCover = null; renderCoverPreview(); };
+$("cover-input").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  const seq = ++coverSeq;
+  const save = $("book-edit-form").querySelector('[type="submit"]'); save.disabled = true;
+  try {
+    const cover = await prepareCover(file);
+    if (seq === coverSeq) { draftCover = cover; renderCoverPreview(); }
+  } catch (error) { report(error); } finally { save.disabled = false; }
+};
+$("book-edit-form").onsubmit = async e => {
+  e.preventDefault();
+  const title = $("book-title-input").value.trim();
+  if (!selectedBook || !title) return;
+  try {
+    await api("/books/" + selectedBook.id, json("PATCH", {title, cover: draftCover}));
+    $("book-edit-dialog").close(); await loadLibrary(); toast("Изменения сохранены.");
+  } catch (error) { report(error); }
+};
+$("book-delete").onclick = async () => {
+  const book = selectedBook; if (!book) return;
+  $("book-menu-dialog").close();
+  if (!await ask("Удалить книгу?", `«${book.title}» и все её заметки будут удалены.`)) return;
+  try { await api("/books/" + book.id, {method:"DELETE"}); await loadLibrary(); toast("Книга удалена."); }
+  catch (error) { report(error); }
+};
+$("book-progress").onclick = () => {
+  const book = selectedBook; if (!book) return;
+  $("book-menu-dialog").close();
+  const percent = Math.round(book.page / book.pages * 100);
+  $("book-info-title").textContent = book.title;
+  $("book-info-text").textContent = `Прочитано ${percent}% · страница ${book.page} из ${book.pages}`;
+  $("book-info-fill").style.width = percent + "%";
+  $("book-info-dialog").showModal();
+};
+$("book-info-read").onclick = () => {
+  $("book-info-dialog").close();
+  if (selectedBook) openBook(selectedBook.id).catch(report);
+};
+function showShareFallback() {
+  if (!shareFile) return;
+  $("book-menu-dialog").close();
+  if (shareUrl) URL.revokeObjectURL(shareUrl);
+  shareUrl = URL.createObjectURL(shareFile);
+  $("save-shared-file").href = shareUrl;
+  $("save-shared-file").download = shareFile.name;
+  $("share-dialog").showModal();
+}
+$("book-share").onclick = async () => {
+  if (!shareFile) return;
+  const data = {files: [shareFile]};
+  if (navigator.share && navigator.canShare?.(data)) {
+    try { await navigator.share(data); $("book-menu-dialog").close(); return; }
+    catch (error) { if (error.name === "AbortError") return; }
+  }
+  showShareFallback();
+};
+$("share-dialog").addEventListener("close", () => {
+  if (shareUrl) { URL.revokeObjectURL(shareUrl); shareUrl = null; }
+});
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => $(b.dataset.close).close());
 async function loadLibrary() {
   state.books = await api("/books");
   renderLibrary();
@@ -302,6 +409,8 @@ $("backup-input").onchange = async e => {
       const name = entry.title.slice(0, 180) + ".pdf";
       const book = await api("/books", {method: "POST", headers: {"X-File-Name": encodeURIComponent(name)}, body: new Blob([bytes], {type: "application/pdf"})});
       if (Number.isInteger(entry.page) && entry.page >= 1 && entry.page <= book.pages) await api("/books/" + book.id, json("PATCH", {page: entry.page}));
+      if (typeof entry.cover === "string" && entry.cover.length <= 700000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(entry.cover))
+        await api("/books/" + book.id, json("PATCH", {cover: entry.cover}));
       for (const note of entry.notes) {
         if (Number.isInteger(note.page) && note.page >= 1 && note.page <= book.pages && typeof note.text === "string")
           await api("/books/" + book.id + "/notes", json("POST", {page: note.page, text: note.text}));
@@ -364,11 +473,16 @@ function saveProgress() {
 }
 function updateControls() {
   const total = state.book?.pages || 1;
+  $("page-current").textContent = state.page;
   $("page-input").value = state.page;
   $("page-input").max = total;
   $("page-total").textContent = "из " + total;
   $("prev-page").disabled = state.page <= 1;
   $("next-page").disabled = state.page >= total;
+  const percent = Math.round(state.page / total * 100);
+  $("reader-progress").firstElementChild.style.width = percent + "%";
+  $("reader-progress").setAttribute("aria-valuenow", percent);
+  $("reader-progress").setAttribute("aria-valuetext", `Страница ${state.page} из ${total}`);
 }
 async function goPage(page) {
   if (!state.book || !state.pdf) return;
@@ -458,7 +572,44 @@ async function renderPage() {
     report(e);
   }
 }
-$("page-form").onsubmit = e => { e.preventDefault(); goPage($("page-input").value).catch(report); $("page-input").blur(); };
+const pagesPerGroup = 60;
+let pageGroup = 0;
+function renderPageGrid() {
+  const total = state.book?.pages || 1, groups = Math.ceil(total / pagesPerGroup);
+  pageGroup = Math.max(0, Math.min(groups - 1, pageGroup));
+  const first = pageGroup * pagesPerGroup + 1, last = Math.min(total, first + pagesPerGroup - 1);
+  $("page-group-label").textContent = `${first}–${last} из ${total}`;
+  $("page-group-prev").disabled = pageGroup === 0;
+  $("page-group-next").disabled = pageGroup >= groups - 1;
+  const grid = $("page-grid"); grid.replaceChildren();
+  for (let n = first; n <= last; n++) {
+    const b = action(String(n), "page-number" + (n === state.page ? " selected" : ""), () => {
+      $("page-dialog").close(); goPage(n).catch(report);
+    });
+    b.setAttribute("aria-label", "Страница " + n);
+    if (n === state.page) b.setAttribute("aria-current", "page");
+    grid.append(b);
+  }
+  grid.scrollTop = 0;
+}
+$("page-picker").onclick = () => {
+  if (!state.book) return;
+  pageGroup = Math.floor((state.page - 1) / pagesPerGroup);
+  $("page-input").value = state.page; $("page-input").max = state.book.pages;
+  renderPageGrid(); $("page-dialog").showModal();
+  requestAnimationFrame(() => {
+    const grid = $("page-grid"), current = grid.querySelector(".selected");
+    if (current) grid.scrollTop = Math.max(0, current.offsetTop - grid.clientHeight / 2);
+  });
+};
+$("page-group-prev").onclick = () => { pageGroup--; renderPageGrid(); };
+$("page-group-next").onclick = () => { pageGroup++; renderPageGrid(); };
+$("page-form").onsubmit = e => {
+  e.preventDefault();
+  const page = Number($("page-input").value);
+  if (!Number.isInteger(page) || page < 1 || page > (state.book?.pages || 0)) return;
+  $("page-dialog").close(); goPage(page).catch(report);
+};
 $("prev-page").onclick = () => goPage(state.page - 1).catch(report);
 $("next-page").onclick = () => goPage(state.page + 1).catch(report);
 document.addEventListener("keydown", e => {

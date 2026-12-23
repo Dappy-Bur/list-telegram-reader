@@ -74,8 +74,20 @@ export async function localApi(path, options = {}) {
   if (parts[0] === 'books' && parts.length === 2) {
     const book = requireItem(await get('books', parts[1]), 'Книга не найдена.');
     if (method === 'PATCH') {
-      if (!Number.isInteger(data.page) || data.page < 1 || data.page > book.pages) throw new Error('Неверный номер страницы.');
-      book.page = data.page; book.updated = Date.now(); await put('books', book); return metadata(book);
+      if ('page' in data) {
+        if (!Number.isInteger(data.page) || data.page < 1 || data.page > book.pages) throw new Error('Неверный номер страницы.');
+        book.page = data.page;
+      }
+      if ('title' in data) {
+        if (typeof data.title !== 'string' || !data.title.trim() || data.title.trim().length > 180) throw new Error('Введите название книги.');
+        book.title = data.title.trim();
+      }
+      if ('cover' in data) {
+        if (data.cover !== null && (typeof data.cover !== 'string' || data.cover.length > 700000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(data.cover)))
+          throw new Error('Неверный формат обложки.');
+        book.cover = data.cover;
+      }
+      book.updated = Date.now(); await put('books', book); return metadata(book);
     }
     if (method === 'DELETE') {
       const notes = (await all('notes')).filter(n => n.book_id === book.id);
