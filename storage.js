@@ -78,6 +78,10 @@ export async function localApi(path, options = {}) {
         if (!Number.isInteger(data.page) || data.page < 1 || data.page > book.pages) throw new Error('Неверный номер страницы.');
         book.page = data.page;
       }
+      if ('segment' in data) {
+        if (!Number.isInteger(data.segment) || data.segment < 0 || data.segment > 10000) throw new Error('Неверная позиция на странице.');
+        book.segment = data.segment;
+      }
       if ('title' in data) {
         if (typeof data.title !== 'string' || !data.title.trim() || data.title.trim().length > 180) throw new Error('Введите название книги.');
         book.title = data.title.trim();
@@ -128,3 +132,4 @@ export async function localApi(path, options = {}) {
   }
   throw new Error('Операция недоступна.');
 }
+

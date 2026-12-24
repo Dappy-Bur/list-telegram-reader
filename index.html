@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6effc">
-  <title>Лист — читалка книг</title>
+  <title>Читалка — книги и заметки</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./style.css?v=4">
-  <script type="module" src="./app.js?v=4"></script>
+  <link rel="stylesheet" href="./style.css?v=5">
+  <script type="module" src="./app.js?v=5"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -28,9 +28,9 @@
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></symbol>
 </svg>
 <header class="topbar">
-  <button id="brand" class="brand" aria-label="Лист, библиотека">
+  <button id="brand" class="brand" aria-label="Читалка, библиотека">
     <span class="brand-mark"><svg class="icon"><use href="#i-book"/></svg></span>
-    <span>Лист</span>
+    <span>Читалка</span>
   </button>
   <nav class="tabs" aria-label="Разделы">
     <button id="tab-library" class="tab active"><svg class="icon"><use href="#i-book"/></svg><span>Библиотека</span></button>
@@ -110,7 +110,7 @@
       <button id="back-library" class="square" aria-label="Библиотека" title="Библиотека"><svg class="icon"><use href="#i-book"/></svg></button>
       <button id="prev-page" class="square" aria-label="Предыдущая страница"><svg class="icon"><use href="#i-arrow"/></svg></button>
       <div class="page-form"><button id="page-picker" class="square" aria-label="Выбрать страницу" title="Выбрать страницу"><span id="page-current">1</span></button>
-        <span id="page-total"></span></div>
+        <span id="page-segment" hidden></span><span id="page-total"></span></div>
       <button id="next-page" class="square" aria-label="Следующая страница"><svg class="icon"><use href="#i-next"/></svg></button>
       <button id="add-note" class="square" aria-label="Добавить заметку" title="Добавить заметку"><svg class="icon"><use href="#i-plus"/></svg></button>
       <button id="settings-toggle" class="square" aria-label="Настройки чтения" title="Настройки" aria-expanded="false"><svg class="icon"><use href="#i-settings"/></svg></button>
@@ -182,3 +182,4 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
+

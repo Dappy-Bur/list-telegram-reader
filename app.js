@@ -433,6 +433,7 @@ async function openBook(id, requestedPage = null) {
   if (state.pdf) { const old = state.pdf; state.pdf = null; old.loadingTask.destroy().catch(() => {}); }
   state.book = book;
   state.page = Math.max(1, Math.min(book.pages, Number(requestedPage) || book.page));
+  state.segment = Math.max(0, Math.trunc(Number(book.segment) || 0));
   state.zoom = 100;
   setChrome(true, false);
   $("reader-title").textContent = book.title;
@@ -453,8 +454,8 @@ async function openBook(id, requestedPage = null) {
       cMapPacked: true, standardFontDataUrl: asset("standard_fonts/"), wasmUrl: asset("wasm/")}).promise;
     if (seq !== state.openSeq) { await pdf.loadingTask.destroy(); return; }
     state.pdf = pdf;
-    if (requestedPage !== null) saveProgress();
     await renderPage();
+    setTextColumn(state.segment);
     await renderPageNotes();
   } catch (e) {
     if (seq === state.openSeq) {
@@ -465,26 +466,57 @@ async function openBook(id, requestedPage = null) {
 }
 function saveProgress() {
   if (!state.book) return;
-  const id = state.book.id, page = state.page;
+  const id = state.book.id, page = state.page, segment = textColumns().current;
   state.book.page = page;
+  state.book.segment = segment;
   progressQueue = progressQueue.catch(() => {}).then(() =>
-    api("/books/" + id, {...json("PATCH", {page}), keepalive: true})
+    api("/books/" + id, {...json("PATCH", {page, segment}), keepalive: true})
   ).catch(report);
 }
 function updateControls() {
   const total = state.book?.pages || 1;
+  const columns = textColumns();
   $("page-current").textContent = state.page;
   $("page-input").value = state.page;
   $("page-input").max = total;
+  $("page-segment").hidden = columns.total <= 1;
+  $("page-segment").textContent = `${columns.current + 1}/${columns.total}`;
   $("page-total").textContent = "из " + total;
-  $("prev-page").disabled = state.page <= 1;
-  $("next-page").disabled = state.page >= total;
-  const percent = Math.round(state.page / total * 100);
+  $("prev-page").disabled = state.page <= 1 && columns.current === 0;
+  $("next-page").disabled = state.page >= total && columns.current >= columns.total - 1;
+  const percent = Math.round(((state.page - 1 + columns.current / columns.total) / total) * 100);
   $("reader-progress").firstElementChild.style.width = percent + "%";
   $("reader-progress").setAttribute("aria-valuenow", percent);
   $("reader-progress").setAttribute("aria-valuetext", `Страница ${state.page} из ${total}`);
 }
-async function goPage(page) {
+function textColumns() {
+  const text = $("page-content")?.querySelector(".reading-text");
+  if (!text || state.effectiveMode !== "text" || text.clientWidth <= 0) return {element:null,current:0,total:1};
+  const width = text.clientWidth;
+  const total = Math.max(1, Math.round(text.scrollWidth / width));
+  const current = Math.max(0, Math.min(total - 1, Math.round(text.scrollLeft / width)));
+  return {element:text,current,total};
+}
+function setTextColumn(index) {
+  const columns = textColumns();
+  if (!columns.element) return;
+  const column = Math.max(0, Math.min(columns.total - 1, index));
+  columns.element.scrollTo({left:column * columns.element.clientWidth, behavior:"instant"});
+  updateControls(); saveProgress();
+}
+async function turnPage(direction) {
+  const columns = textColumns();
+  if (direction > 0 && columns.current < columns.total - 1) {
+    setTextColumn(columns.current + 1); return;
+  }
+  if (direction < 0 && columns.current > 0) {
+    setTextColumn(columns.current - 1); return;
+  }
+  const page = state.page + direction;
+  if (page < 1 || page > (state.book?.pages || 0)) return;
+  await goPage(page, direction < 0 ? "last" : "first");
+}
+async function goPage(page, segment = "first") {
   if (!state.book || !state.pdf) return;
   page = Math.max(1, Math.min(state.book.pages, Math.trunc(Number(page) || 1)));
   if (page === state.page) { updateControls(); return; }
@@ -492,8 +524,12 @@ async function goPage(page) {
   $("reading-surface").scrollTop = 0;
   $("reading-surface").scrollLeft = 0;
   flashChrome();
-  saveProgress(); updateControls();
   await renderPage();
+  if (segment === "last") {
+    const columns = textColumns();
+    if (columns.element) columns.element.scrollTo({left:columns.element.scrollWidth,behavior:"instant"});
+  }
+  updateControls(); saveProgress();
   await renderPageNotes();
 }
 function textParagraphs(items) {
@@ -610,12 +646,12 @@ $("page-form").onsubmit = e => {
   if (!Number.isInteger(page) || page < 1 || page > (state.book?.pages || 0)) return;
   $("page-dialog").close(); goPage(page).catch(report);
 };
-$("prev-page").onclick = () => goPage(state.page - 1).catch(report);
-$("next-page").onclick = () => goPage(state.page + 1).catch(report);
+$("prev-page").onclick = () => turnPage(-1).catch(report);
+$("next-page").onclick = () => turnPage(1).catch(report);
 document.addEventListener("keydown", e => {
   if (state.view !== "reader" || /INPUT|TEXTAREA|BUTTON/.test(e.target.tagName) || document.querySelector("dialog[open]")) return;
-  if (e.key === "ArrowLeft") goPage(state.page - 1).catch(report);
-  if (e.key === "ArrowRight") goPage(state.page + 1).catch(report);
+  if (e.key === "ArrowLeft") turnPage(-1).catch(report);
+  if (e.key === "ArrowRight") turnPage(1).catch(report);
 });
 $("add-note").onclick = () => editNote();
 $("settings-toggle").onclick = () => {
@@ -721,7 +757,7 @@ surface.addEventListener("touchend", e => {
     if (e.cancelable) e.preventDefault();
     suppressTapUntil = Date.now() + 500;
     clearTimeout(tapTimer); lastTap = 0;
-    goPage(state.page + (dx < 0 ? 1 : -1)).catch(report);
+    turnPage(dx < 0 ? 1 : -1).catch(report);
   } else if (Math.abs(dx) < 15 && Math.abs(dy) < 15 && Date.now() - origin.time < 500) {
     const now = Date.now();
     if (lastTouchTap && now - lastTouchTap.time < 300 &&
@@ -784,3 +820,4 @@ async function init() {
   }
 }
 init();
+
