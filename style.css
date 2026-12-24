@@ -292,6 +292,8 @@ body.reading .topbar { display: none }
 }
 .reader .reading-text::-webkit-scrollbar { display: none; }
 .reader .page-segment { white-space: nowrap; color: var(--muted); font-size: 12px; }
+.reader .page-content:not(.pdf-content) { padding-bottom: calc(148px + var(--reader-bottom)); }
+.reader.chrome-hidden .page-content:not(.pdf-content) { padding-bottom: calc(52px + var(--reader-bottom)); }
 @media (max-width: 340px) {
   .reader .page-controls { flex-wrap: wrap; }
   .reader .settings-panel { bottom: calc(112px + var(--reader-bottom)); }
