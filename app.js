@@ -1,5 +1,5 @@
 import * as pdfjs from "./vendor/pdfjs/legacy/build/pdf.mjs";
-import {localApi, readBookFile} from "./storage.js?v=4";
+import {localApi, readBookFile, readBookTextPages} from "./storage.js?v=6";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdfjs/legacy/build/pdf.worker.mjs", import.meta.url).href;
 const $ = id => document.getElementById(id);
@@ -20,7 +20,7 @@ if (initData && tg?.onEvent) {
 }
 const state = {
   books: [], notes: [], settings: {theme: "paper", brightness: 100, fontSize: 18, mode: "text", uiTheme: "light"},
-  view: "library", book: null, pdf: null, page: 1, effectiveMode: "text", zoom: 100,
+  view: "library", book: null, pdf: null, textPages: null, page: 1, effectiveMode: "text", zoom: 100,
   openSeq: 0, renderSeq: 0, renderTask: null, noteContext: null, immersive: false
 };
 let toastTimer, settingsTimer, resizeTimer, chromeTimer, tapTimer, lastTap = 0, requestedFullscreen = false;
@@ -170,8 +170,10 @@ function openBookMenu(book) {
   $("book-menu-dialog").showModal();
   readBookFile(book.id).then(blob => {
     if (seq !== shareSeq) return;
-    const name = book.title.replace(/[\\/:*?"<>|]/g, "_") + ".pdf";
-    shareFile = new File([blob], name, {type: "application/pdf"});
+    const name = book.title.replace(/[\\/:*?"<>|]/g, "_") + "." + (book.format || "pdf");
+    const mime = {pdf: "application/pdf", epub: "application/epub+zip", fb2: "application/xml", txt: "text/plain",
+      html: "text/html", rtf: "application/rtf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[book.format || "pdf"] || "application/octet-stream";
+    shareFile = new File([blob], name, {type: mime});
     $("book-share").disabled = false;
   }).catch(report);
 }
@@ -294,6 +296,7 @@ function showShareFallback() {
   shareUrl = URL.createObjectURL(shareFile);
   $("save-shared-file").href = shareUrl;
   $("save-shared-file").download = shareFile.name;
+  $("save-shared-file").textContent = "Сохранить файл";
   $("share-dialog").showModal();
 }
 $("book-share").onclick = async () => {
@@ -320,6 +323,7 @@ async function goLibrary() {
   if (state.renderTask) { try { state.renderTask.cancel(); } catch (_) {} state.renderTask = null; }
   if (state.pdf) { const pdf = state.pdf; state.pdf = null; pdf.loadingTask.destroy().catch(() => {}); }
   state.book = null;
+  state.textPages = null;
   $("settings-panel").hidden = true;
   $("settings-toggle").setAttribute("aria-expanded", "false");
   show("library");
@@ -332,7 +336,7 @@ async function goNotes() {
     state.openSeq++; state.renderSeq++;
     if (state.renderTask) { try { state.renderTask.cancel(); } catch (_) {} state.renderTask = null; }
     if (state.pdf) { const pdf = state.pdf; state.pdf = null; pdf.loadingTask.destroy().catch(() => {}); }
-    state.book = null;
+    state.book = null; state.textPages = null;
   }
   show("notes");
   state.notes = await api("/notes");
@@ -396,15 +400,15 @@ $("cancel-note").onclick = () => $("note-dialog").close();
 
 async function upload(file) {
   if (!file) return;
-  if (!file.name.toLowerCase().endsWith(".pdf") && file.type !== "application/pdf") {
-    toast("Выберите PDF-файл."); return;
+  if (!/\.(pdf|epub|fb2|txt|html?|rtf|docx)$/i.test(file.name)) {
+    toast(/\.doc$/i.test(file.name) ? "Формат DOC не поддерживается. Сохраните как DOCX, RTF или HTML." : "Поддерживаются PDF, EPUB, FB2, DOCX, RTF, HTML и TXT."); return;
   }
   const btn = $("upload-button");
   btn.disabled = true;
   try {
     toast("Загружаем книгу…");
     const book = await api("/books", {method: "POST", headers: {
-      "Content-Type": "application/pdf", "X-File-Name": encodeURIComponent(file.name)
+      "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name)
     }, body: file});
     await loadLibrary();
     toast("Книга добавлена.");
@@ -448,8 +452,9 @@ $("backup-input").onchange = async e => {
     for (const entry of backup.books) {
       if (typeof entry.title !== "string" || typeof entry.pdf !== "string" || !Array.isArray(entry.notes)) throw new Error("Неверная запись в копии.");
       const binary = atob(entry.pdf), bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
-      const name = entry.title.slice(0, 180) + ".pdf";
-      const book = await api("/books", {method: "POST", headers: {"X-File-Name": encodeURIComponent(name)}, body: new Blob([bytes], {type: "application/pdf"})});
+      const format = ["pdf","epub","fb2","txt","html","rtf","docx"].includes(entry.format) ? entry.format : "pdf";
+      const name = entry.title.slice(0, 180) + "." + format;
+      const book = await api("/books", {method: "POST", headers: {"X-File-Name": encodeURIComponent(name)}, body: new Blob([bytes], {type: format === "pdf" ? "application/pdf" : "application/octet-stream"})});
       if (Number.isInteger(entry.page) && entry.page >= 1 && entry.page <= book.pages) await api("/books/" + book.id, json("PATCH", {page: entry.page}));
       if (typeof entry.cover === "string" && entry.cover.length <= 700000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(entry.cover))
         await api("/books/" + book.id, json("PATCH", {cover: entry.cover, coverScale:entry.coverScale, coverX:entry.coverX, coverY:entry.coverY}));
@@ -473,6 +478,7 @@ async function openBook(id, requestedPage = null) {
   state.renderSeq++;
   if (state.renderTask) { try { state.renderTask.cancel(); } catch (_) {} state.renderTask = null; }
   if (state.pdf) { const old = state.pdf; state.pdf = null; old.loadingTask.destroy().catch(() => {}); }
+  state.textPages = null;
   state.book = book;
   state.page = Math.max(1, Math.min(book.pages, Number(requestedPage) || book.page));
   state.segment = Math.max(0, Math.trunc(Number(book.segment) || 0));
@@ -489,6 +495,12 @@ async function openBook(id, requestedPage = null) {
   applySettings();
   updateControls();
   try {
+    if (book.format && book.format !== "pdf") {
+      state.textPages = await readBookTextPages(id);
+      if (seq !== state.openSeq) return;
+      if (!state.textPages.length) throw new Error("Не найден сохранённый текст этой книги. Удалите её и добавьте файл ещё раз.");
+      await renderPage(); setTextColumn(state.segment); await renderPageNotes(); return;
+    }
     const bytes = new Uint8Array(await (await readBookFile(id)).arrayBuffer());
     if (seq !== state.openSeq) return;
     const asset = path => new URL("./vendor/pdfjs/" + path, import.meta.url).href;
@@ -501,7 +513,7 @@ async function openBook(id, requestedPage = null) {
     await renderPageNotes();
   } catch (e) {
     if (seq === state.openSeq) {
-      $("page-content").replaceChildren(el("p", "", "Не удалось открыть PDF."));
+      $("page-content").replaceChildren(el("p", "", "Не удалось открыть книгу."));
       report(e);
     }
   }
@@ -559,7 +571,7 @@ async function turnPage(direction) {
   await goPage(page, direction < 0 ? "last" : "first");
 }
 async function goPage(page, segment = "first") {
-  if (!state.book || !state.pdf) return;
+  if (!state.book || (!state.pdf && !state.textPages)) return;
   page = Math.max(1, Math.min(state.book.pages, Math.trunc(Number(page) || 1)));
   if (page === state.page) { updateControls(); return; }
   state.page = page;
@@ -597,6 +609,13 @@ function textParagraphs(items) {
   return paragraphs;
 }
 async function renderPage() {
+  if (state.textPages) {
+    const content = $("page-content"); content.className = "page-content";
+    const text = el("div", "reading-text");
+    const paragraphs = (state.textPages[state.page - 1] || "").split(/\n\s*\n/).filter(Boolean);
+    text.append(...paragraphs.map(p => el("p", "", p)));
+    content.replaceChildren(text); state.effectiveMode = "text"; applySettings(); updateControls(); return;
+  }
   if (!state.pdf) return;
   const seq = ++state.renderSeq, pageNumber = state.page, pdf = state.pdf;
   if (state.renderTask) { try { state.renderTask.cancel(); } catch (_) {} state.renderTask = null; }
@@ -729,8 +748,10 @@ function applySettings() {
     b.setAttribute("aria-pressed", String(b.dataset.theme === s.theme));
   });
   document.querySelectorAll("[data-mode]").forEach(b => {
-    b.classList.toggle("selected", b.dataset.mode === s.mode);
-    b.setAttribute("aria-pressed", String(b.dataset.mode === s.mode));
+    const active = state.textPages ? b.dataset.mode === "text" : b.dataset.mode === s.mode;
+    b.classList.toggle("selected", active);
+    b.setAttribute("aria-pressed", String(active));
+    b.disabled = !!state.textPages && b.dataset.mode === "pdf";
   });
   const pdfMode = state.effectiveMode === "pdf";
   $("size-label").textContent = pdfMode ? "Масштаб PDF" : "Размер текста";
@@ -762,6 +783,7 @@ document.querySelectorAll("[data-theme]").forEach(b => b.onclick = () => {
   state.settings.theme = b.dataset.theme; applySettings(); queueSettings();
 });
 document.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
+  if (state.textPages && b.dataset.mode === "pdf") { toast("Для этой книги доступен текстовый режим."); return; }
   state.settings.mode = b.dataset.mode; state.effectiveMode = b.dataset.mode;
   applySettings(); queueSettings(); renderPage().catch(report);
 });
