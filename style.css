@@ -307,6 +307,8 @@ body.reading .topbar { display: none }
 .cover-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--cover-x, 50%) var(--cover-y, 50%); transform: scale(var(--cover-scale, 1)); transform-origin: var(--cover-x, 50%) var(--cover-y, 50%); }
 .book-menu-actions { display: grid; gap: 8px; margin-top: 16px; }
 .book-menu-actions button { justify-content: flex-start; }
+#backup-download { display: flex; align-items: center; justify-content: center; min-height: 44px; text-decoration: none; }
+#backup-send:disabled { opacity: .55; cursor: not-allowed; }
 dialog input:not([type="file"]) { min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--bg); color: var(--ink); }
 #book-title-input { width: 100%; }
 .cover-preview { width: min(100%, 360px); aspect-ratio: .85; max-height: 52vh; margin: 0 auto; display: block; background: #17131b; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; position: relative; color: white; touch-action: none; cursor: grab; }
