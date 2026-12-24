@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#f6effc">
   <title>Читалка — книги и заметки</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./style.css?v=8">
-  <script type="module" src="./app.js?v=7"></script>
+  <link rel="stylesheet" href="./style.css?v=9">
+  <script type="module" src="./app.js?v=8"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -46,8 +46,8 @@
         <h1>Моя библиотека</h1>
         <p class="subtitle">Ваши книги, заметки и место, на котором вы остановились.</p>
       </div>
-      <button id="upload-button" class="primary"><svg class="icon"><use href="#i-upload"/></svg>Загрузить PDF</button>
-      <input id="file-input" type="file" accept="application/pdf,.pdf" hidden>
+      <button id="upload-button" class="primary"><svg class="icon"><use href="#i-upload"/></svg>Добавить книгу</button>
+      <input id="file-input" type="file" accept="application/pdf,.pdf,application/epub+zip,.epub,.fb2,.txt,text/plain,.html,.htm,text/html,.rtf,application/rtf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
     </div>
     <div class="section-bar">
       <h2>Все книги <span id="book-count" class="count">0</span></h2>
@@ -57,8 +57,8 @@
     <div id="empty-library" class="empty" hidden>
       <div class="empty-icon"><svg class="icon"><use href="#i-book"/></svg></div>
       <h2>Здесь появятся книги</h2>
-      <p>Выберите PDF на устройстве. Книги и заметки сохраняются в этом приложении на вашем устройстве.</p>
-      <button id="empty-upload" class="secondary">Выбрать PDF</button>
+      <p>Добавьте PDF, EPUB, FB2, DOCX, RTF, HTML или TXT. Книги и заметки сохраняются в приложении на этом устройстве.</p>
+      <button id="empty-upload" class="secondary">Выбрать книгу</button>
     </div>
     <div class="backup-actions">
       <p class="subtitle">Книги хранятся на этом устройстве. Сохраните копию для переноса или восстановления.</p>
@@ -135,7 +135,7 @@
   <h2 id="book-menu-title"></h2>
   <p id="book-menu-progress" class="subtitle"></p>
   <div class="book-menu-actions">
-    <button id="book-share" class="secondary">Поделиться PDF</button>
+    <button id="book-share" class="secondary">Поделиться книгой</button>
     <button id="book-rename" class="secondary">Переименовать</button>
     <button id="book-cover" class="secondary">Изменить обложку</button>
     <button id="book-progress" class="secondary">Посмотреть прогресс</button>
@@ -166,9 +166,9 @@
     <button id="book-info-read" class="primary">Продолжить</button></div>
 </dialog>
 <dialog id="share-dialog">
-  <h2>Поделиться книгой</h2><p class="subtitle">На этом устройстве системная отправка файла недоступна. Сохраните PDF и прикрепите его в нужном чате Telegram.</p>
+  <h2>Поделиться книгой</h2><p class="subtitle">Сохраните файл, затем прикрепите его в нужном чате Telegram.</p>
   <div class="dialog-actions"><button class="secondary" data-close="share-dialog">Закрыть</button>
-    <a id="save-shared-file" class="primary" download>Сохранить PDF</a></div>
+    <a id="save-shared-file" class="primary" download>Сохранить файл</a></div>
 </dialog>
 <dialog id="note-dialog">
   <form id="note-form">
