@@ -490,6 +490,9 @@ function showBackupDialog(blob, name) {
   preparedBackup = {blob, name, url};
   $("backup-download").href = url;
   $("backup-download").download = name;
+  $("backup-download").textContent = typeof window.showSaveFilePicker === "function"
+    ? "Выбрать место и сохранить сейв"
+    : "Скачать сейв на устройство";
   $("backup-filename").textContent = name;
   $("backup-dialog-hint").textContent = typeof window.showSaveFilePicker === "function"
     ? "Файл включает книги, обложки, заметки и прогресс чтения. Нажмите кнопку, чтобы выбрать папку и сохранить сейв."
