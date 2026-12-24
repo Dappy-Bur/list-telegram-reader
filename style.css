@@ -304,13 +304,14 @@ body.reading .topbar { display: none }
   display: grid; place-items: center; border-radius: 12px; color: white;
   background: #281536a6; border: 1px solid #ffffff50;
 }
-.cover-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--cover-x, 50%) var(--cover-y, 50%); transform: scale(var(--cover-scale, 1)); transform-origin: var(--cover-x, 50%) var(--cover-y, 50%); }
 .book-menu-actions { display: grid; gap: 8px; margin-top: 16px; }
 .book-menu-actions button { justify-content: flex-start; }
 dialog input:not([type="file"]) { min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--bg); color: var(--ink); }
 #book-title-input { width: 100%; }
-.cover-preview { height: 110px; display: grid; place-items: center; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; color: var(--muted); overflow: hidden; }
-.cover-preview img { height: 100%; max-width: 100%; object-fit: contain; }
+.cover-preview { width: 100%; aspect-ratio: 1.68; display: grid; place-items: center; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; color: var(--muted); overflow: hidden; position: relative; }
+.cover-preview-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--cover-x, 50%) var(--cover-y, 50%); transform: scale(var(--cover-scale, 1)); transform-origin: var(--cover-x, 50%) var(--cover-y, 50%); }
+#book-edit-form input[type="range"] { width: 100%; accent-color: var(--accent); margin: 0 0 8px; }
 .cover-actions, .jump-form > div, .page-group { display: flex; align-items: center; gap: 8px; }
 .cover-actions { margin-top: 8px; flex-wrap: wrap; }
 .dialog-actions .primary { display: inline-flex; align-items: center; text-decoration: none; }

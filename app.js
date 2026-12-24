@@ -134,7 +134,10 @@ function renderLibrary() {
     const cover = el("div", "cover");
     cover.style.setProperty("--cover", coverColor(book.id));
     if (book.cover) {
-      const image = el("img", "cover-image"); image.src = book.cover; image.alt = ""; cover.append(image);
+      const image = el("img", "cover-image"); image.src = book.cover; image.alt = "";
+      image.style.setProperty("--cover-scale", (Number(book.coverScale) || 100) / 100);
+      image.style.setProperty("--cover-x", (Number.isFinite(book.coverX) ? book.coverX : 50) + "%");
+      image.style.setProperty("--cover-y", (Number.isFinite(book.coverY) ? book.coverY : 50) + "%"); cover.append(image);
     } else cover.append(el("span", "cover-title", book.title));
     const more = action("", "book-more", () => openBookMenu(book), "more");
     more.setAttribute("aria-label", "Действия с книгой " + book.title);
@@ -156,6 +159,7 @@ function renderLibrary() {
 }
 let selectedBook = null, shareFile = null, shareSeq = 0, shareUrl = null;
 let draftCover = null, coverSeq = 0;
+let draftCoverScale = 100, draftCoverX = 50, draftCoverY = 50;
 function openBookMenu(book) {
   selectedBook = book; shareFile = null;
   const seq = ++shareSeq;
@@ -176,6 +180,10 @@ function openBookEditor(focusCover = false) {
   $("book-title-input").value = selectedBook.title;
   $("cover-input").value = "";
   draftCover = selectedBook.cover || null;
+  draftCoverScale = Number(selectedBook.coverScale) || 100;
+  draftCoverX = Number.isFinite(selectedBook.coverX) ? selectedBook.coverX : 50;
+  draftCoverY = Number.isFinite(selectedBook.coverY) ? selectedBook.coverY : 50;
+  $("cover-scale").value = draftCoverScale; $("cover-x").value = draftCoverX; $("cover-y").value = draftCoverY;
   ++coverSeq; renderCoverPreview();
   $("book-edit-dialog").showModal();
   if (!focusCover) $("book-title-input").focus();
@@ -183,10 +191,15 @@ function openBookEditor(focusCover = false) {
 function renderCoverPreview() {
   const preview = $("cover-preview"); preview.replaceChildren();
   if (draftCover) {
-    const image = el("img"); image.src = draftCover; image.alt = "Обложка"; preview.append(image);
+    const image = el("img", "cover-preview-image"); image.src = draftCover; image.alt = "Обложка";
+    image.style.setProperty("--cover-scale", draftCoverScale / 100);
+    image.style.setProperty("--cover-x", draftCoverX + "%"); image.style.setProperty("--cover-y", draftCoverY + "%"); preview.append(image);
   } else preview.append(el("span", "", "Обложка не выбрана"));
   $("remove-cover").disabled = !draftCover;
 }
+$("cover-scale").oninput = e => { draftCoverScale = Number(e.target.value); renderCoverPreview(); };
+$("cover-x").oninput = e => { draftCoverX = Number(e.target.value); renderCoverPreview(); };
+$("cover-y").oninput = e => { draftCoverY = Number(e.target.value); renderCoverPreview(); };
 async function prepareCover(file) {
   if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024)
     throw new Error("Выберите JPG, PNG или WebP до 10 МБ.");
@@ -205,7 +218,7 @@ async function prepareCover(file) {
 $("book-rename").onclick = () => openBookEditor();
 $("book-cover").onclick = () => openBookEditor(true);
 $("choose-cover").onclick = () => $("cover-input").click();
-$("remove-cover").onclick = () => { ++coverSeq; draftCover = null; renderCoverPreview(); };
+$("remove-cover").onclick = () => { ++coverSeq; draftCover = null; draftCoverScale = 100; draftCoverX = 50; draftCoverY = 50; renderCoverPreview(); };
 $("cover-input").onchange = async e => {
   const file = e.target.files[0]; e.target.value = "";
   if (!file) return;
@@ -221,7 +234,7 @@ $("book-edit-form").onsubmit = async e => {
   const title = $("book-title-input").value.trim();
   if (!selectedBook || !title) return;
   try {
-    await api("/books/" + selectedBook.id, json("PATCH", {title, cover: draftCover}));
+    await api("/books/" + selectedBook.id, json("PATCH", {title, cover: draftCover, coverScale:draftCoverScale, coverX:draftCoverX, coverY:draftCoverY}));
     $("book-edit-dialog").close(); await loadLibrary(); toast("Изменения сохранены.");
   } catch (error) { report(error); }
 };
@@ -410,7 +423,7 @@ $("backup-input").onchange = async e => {
       const book = await api("/books", {method: "POST", headers: {"X-File-Name": encodeURIComponent(name)}, body: new Blob([bytes], {type: "application/pdf"})});
       if (Number.isInteger(entry.page) && entry.page >= 1 && entry.page <= book.pages) await api("/books/" + book.id, json("PATCH", {page: entry.page}));
       if (typeof entry.cover === "string" && entry.cover.length <= 700000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(entry.cover))
-        await api("/books/" + book.id, json("PATCH", {cover: entry.cover}));
+        await api("/books/" + book.id, json("PATCH", {cover: entry.cover, coverScale:entry.coverScale, coverX:entry.coverX, coverY:entry.coverY}));
       for (const note of entry.notes) {
         if (Number.isInteger(note.page) && note.page >= 1 && note.page <= book.pages && typeof note.text === "string")
           await api("/books/" + book.id + "/notes", json("POST", {page: note.page, text: note.text}));

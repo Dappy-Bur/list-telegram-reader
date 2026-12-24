@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#f6effc">
   <title>Читалка — книги и заметки</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./style.css?v=6">
-  <script type="module" src="./app.js?v=5"></script>
+  <link rel="stylesheet" href="./style.css?v=7">
+  <script type="module" src="./app.js?v=6"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -149,6 +149,9 @@
     <label for="book-title-input">Название</label><input id="book-title-input" maxlength="180" required>
     <label for="cover-input">Обложка</label><div id="cover-preview" class="cover-preview"></div>
     <input id="cover-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+    <label for="cover-scale">Масштаб</label><input id="cover-scale" type="range" min="100" max="240" step="5" value="100">
+    <label for="cover-x">Кадр по горизонтали</label><input id="cover-x" type="range" min="0" max="100" step="1" value="50">
+    <label for="cover-y">Кадр по вертикали</label><input id="cover-y" type="range" min="0" max="100" step="1" value="50">
     <div class="cover-actions"><button id="choose-cover" type="button" class="secondary">Выбрать фото</button>
       <button id="remove-cover" type="button" class="secondary">Убрать</button></div>
     <div class="dialog-actions"><button type="button" class="secondary" data-close="book-edit-dialog">Отмена</button>

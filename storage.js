@@ -91,6 +91,13 @@ export async function localApi(path, options = {}) {
           throw new Error('Неверный формат обложки.');
         book.cover = data.cover;
       }
+      for (const key of ['coverScale', 'coverX', 'coverY']) {
+        if (key in data) {
+          const value = Number(data[key]);
+          if (!Number.isFinite(value) || value < (key === 'coverScale' ? 100 : 0) || value > (key === 'coverScale' ? 240 : 100)) throw new Error('Неверные настройки обложки.');
+          book[key] = value;
+        }
+      }
       book.updated = Date.now(); await put('books', book); return metadata(book);
     }
     if (method === 'DELETE') {
