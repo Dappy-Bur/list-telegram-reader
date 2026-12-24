@@ -202,7 +202,8 @@ function renderCoverPreview() {
 function updateCropImage() {
   const stage = $("cover-preview"), image = stage.querySelector(".cover-preview-image"), frame = stage.querySelector(".cover-crop-frame");
   if (!image || !frame || !image.naturalWidth) return;
-  const x = frame.offsetLeft, y = frame.offsetTop, fw = frame.clientWidth, fh = frame.clientHeight;
+  const stageRect = stage.getBoundingClientRect(), frameRect = frame.getBoundingClientRect();
+  const x = frameRect.left - stageRect.left, y = frameRect.top - stageRect.top, fw = frameRect.width, fh = frameRect.height;
   const ratio = image.naturalWidth / image.naturalHeight;
   let w = fw, h = fw / ratio;
   if (h < fh) { h = fh; w = fh * ratio; }
