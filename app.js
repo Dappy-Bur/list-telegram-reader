@@ -480,14 +480,6 @@ $("export-backup").onclick = async () => {
     for (const book of books) entries.push({...book, pdf: await encodeFile(await readBookFile(book.id)), notes: notes.filter(n => n.book_id === book.id)});
     const blob = new Blob([JSON.stringify({format: "list-backup-v1", books: entries})], {type: "application/json"});
     preparedBackup = {blob, name: "chitalka-save-" + new Date().toISOString().slice(0, 10) + ".json"};
-    const serverlessReady = typeof tg?.Serverless?.call === "function";
-    const tooLarge = blob.size > 48 * 1024 * 1024;
-    $("backup-send").disabled = !serverlessReady || tooLarge;
-    $("backup-dialog-hint").textContent = !serverlessReady
-      ? "Сейв содержит книги, заметки и прогресс. Для отправки в чат нужно подключить Telegram Serverless; скачивание на устройство уже доступно."
-      : tooLarge
-        ? "Сейв готов к скачиванию. Его размер превышает лимит отправки в чат бота (48 МБ)."
-        : "Сейв содержит книги, заметки, обложки и прогресс чтения. Выберите способ сохранения.";
     $("backup-dialog").showModal();
   } catch (e) { report(e); } finally { button.disabled = false; }
 };
@@ -499,19 +491,6 @@ $("backup-download").onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   $("backup-dialog").close();
   toast("Сейв скачивается на устройство. Затем его можно выбрать через «Восстановить копию».");
-};
-$("backup-send").onclick = async () => {
-  if (!preparedBackup) return;
-  if (typeof tg?.Serverless?.call !== "function") { toast("Отправка в чат пока не подключена."); return; }
-  const button = $("backup-send"); button.disabled = true;
-  try {
-    const contents = await preparedBackup.blob.text();
-    await new Promise((resolve, reject) => tg.Serverless.call("sendBackup", {
-      filename: preparedBackup.name, contents
-    }, (error, result) => error ? reject(new Error(error.message || "Не удалось отправить сейв.")) : resolve(result)));
-    $("backup-dialog").close();
-    toast("Сейв отправлен сообщением в чат бота.");
-  } catch (e) { report(e); } finally { button.disabled = false; }
 };
 $("import-backup").onclick = () => $("backup-input").click();
 $("backup-input").onchange = async e => {
