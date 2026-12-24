@@ -7,7 +7,7 @@
   <title>Читалка — книги и заметки</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="./style.css?v=11">
-  <script type="module" src="./app.js?v=9"></script>
+  <script type="module" src="./app.js?v=10"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -62,7 +62,7 @@
     </div>
     <div class="backup-actions">
       <p class="subtitle">Книги хранятся на этом устройстве. Сохраните копию для переноса или восстановления.</p>
-      <button id="export-backup" class="secondary">Сохранить копию</button>
+      <button id="export-backup" class="secondary">Сделать сейв</button>
       <button id="import-backup" class="secondary">Восстановить копию</button>
       <input id="backup-input" type="file" accept="application/json,.json" hidden>
     </div>
@@ -152,7 +152,7 @@
     <div class="cover-crop-tools"><button id="cover-zoom-out" type="button" class="secondary" aria-label="Отдалить">−</button>
       <button id="cover-zoom-in" type="button" class="secondary" aria-label="Приблизить">+</button>
       <button id="cover-reset" type="button" class="secondary">Сбросить кадр</button></div>
-    <p class="setting-hint">Перетаскивайте фото под рамкой, чтобы выбрать область обложки.</p>
+    <p class="setting-hint">Перемещайте обложку одним пальцем, двумя пальцами меняйте масштаб. Кнопки «+» и «−» тоже работают.</p>
     <div class="cover-actions"><button id="choose-cover" type="button" class="secondary">Выбрать фото</button>
       <button id="remove-cover" type="button" class="secondary">Убрать</button></div>
     <div class="dialog-actions"><button type="button" class="secondary" data-close="book-edit-dialog">Отмена</button>
@@ -169,6 +169,15 @@
   <h2>Поделиться книгой</h2><p class="subtitle">Сохраните файл, затем прикрепите его в нужном чате Telegram.</p>
   <div class="dialog-actions"><button class="secondary" data-close="share-dialog">Закрыть</button>
     <a id="save-shared-file" class="primary" download>Сохранить файл</a></div>
+</dialog>
+<dialog id="backup-dialog">
+  <h2>Сейв готов</h2>
+  <p id="backup-dialog-hint" class="subtitle">Выберите, куда сохранить файл с книгами, заметками и прогрессом чтения.</p>
+  <div class="book-menu-actions">
+    <button id="backup-download" class="secondary">Скачать сейв на устройство</button>
+    <button id="backup-send" class="secondary">Отправить сейв сообщением боту</button>
+  </div>
+  <div class="dialog-actions"><button class="secondary" data-close="backup-dialog">Закрыть</button></div>
 </dialog>
 <dialog id="note-dialog">
   <form id="note-form">
