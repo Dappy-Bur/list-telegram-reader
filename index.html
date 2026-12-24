@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#f6effc">
   <title>Читалка — книги и заметки</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./style.css?v=11">
-  <script type="module" src="./app.js?v=11"></script>
+  <link rel="stylesheet" href="./style.css?v=12">
+  <script type="module" src="./app.js?v=12"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -172,9 +172,10 @@
 </dialog>
 <dialog id="backup-dialog">
   <h2>Сейв готов</h2>
-  <p id="backup-dialog-hint" class="subtitle">Скачайте сейв на устройство. В файле сохранены книги, обложки, заметки и прогресс чтения.</p>
+  <p id="backup-dialog-hint" class="subtitle">Файл включает книги, обложки, заметки и прогресс чтения. Нажмите ссылку ниже, чтобы скачать его.</p>
+  <p id="backup-filename" class="setting-hint"></p>
   <div class="book-menu-actions">
-    <button id="backup-download" class="secondary">Скачать сейв на устройство</button>
+    <a id="backup-download" class="primary" download>Скачать сейв на устройство</a>
     <button id="backup-send" class="secondary" disabled title="Для отправки нужен Telegram Serverless">Отправить сейв сообщением боту</button>
   </div>
   <p class="setting-hint">Отправка в чат бота пока не подключена. Сейчас доступно скачивание сейва на устройство.</p>
