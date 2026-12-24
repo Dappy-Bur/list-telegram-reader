@@ -479,19 +479,21 @@ $("export-backup").onclick = async () => {
     const entries = [];
     for (const book of books) entries.push({...book, pdf: await encodeFile(await readBookFile(book.id)), notes: notes.filter(n => n.book_id === book.id)});
     const blob = new Blob([JSON.stringify({format: "list-backup-v1", books: entries})], {type: "application/json"});
-    preparedBackup = {blob, name: "chitalka-save-" + new Date().toISOString().slice(0, 10) + ".json"};
+    if (preparedBackup?.url) URL.revokeObjectURL(preparedBackup.url);
+    const name = "chitalka-save-" + new Date().toISOString().slice(0, 10) + ".json";
+    const url = URL.createObjectURL(blob);
+    preparedBackup = {blob, name, url};
+    $("backup-download").href = url;
+    $("backup-download").download = name;
+    $("backup-filename").textContent = name;
     $("backup-dialog").showModal();
   } catch (e) { report(e); } finally { button.disabled = false; }
 };
-$("backup-download").onclick = () => {
-  if (!preparedBackup) return;
-  const url = URL.createObjectURL(preparedBackup.blob), link = document.createElement("a");
-  link.href = url; link.download = preparedBackup.name; link.hidden = true;
-  document.body.append(link); link.click(); link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  $("backup-dialog").close();
-  toast("Сейв скачивается на устройство. Затем его можно выбрать через «Восстановить копию».");
-};
+$("backup-download").onclick = () => toast("Если скачивание не началось, нажмите ссылку ещё раз.");
+$("backup-dialog").addEventListener("close", () => {
+  const url = preparedBackup?.url;
+  if (url) setTimeout(() => URL.revokeObjectURL(url), 60000);
+});
 $("import-backup").onclick = () => $("backup-input").click();
 $("backup-input").onchange = async e => {
   const file = e.target.files[0]; e.target.value = "";
