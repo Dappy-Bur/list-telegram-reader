@@ -7,7 +7,7 @@
   <title>Читалка — книги и заметки</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="./style.css?v=11">
-  <script type="module" src="./app.js?v=10"></script>
+  <script type="module" src="./app.js?v=11"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -61,7 +61,7 @@
       <button id="empty-upload" class="secondary">Выбрать книгу</button>
     </div>
     <div class="backup-actions">
-      <p class="subtitle">Книги хранятся на этом устройстве. Сохраните копию для переноса или восстановления.</p>
+      <p class="subtitle">«Сделать сейв» скачивает файл на устройство. Для восстановления выберите его через «Восстановить копию».</p>
       <button id="export-backup" class="secondary">Сделать сейв</button>
       <button id="import-backup" class="secondary">Восстановить копию</button>
       <input id="backup-input" type="file" accept="application/json,.json" hidden>
@@ -172,10 +172,9 @@
 </dialog>
 <dialog id="backup-dialog">
   <h2>Сейв готов</h2>
-  <p id="backup-dialog-hint" class="subtitle">Выберите, куда сохранить файл с книгами, заметками и прогрессом чтения.</p>
+  <p id="backup-dialog-hint" class="subtitle">Скачайте сейв на устройство. В файле сохранены книги, обложки, заметки и прогресс чтения.</p>
   <div class="book-menu-actions">
     <button id="backup-download" class="secondary">Скачать сейв на устройство</button>
-    <button id="backup-send" class="secondary">Отправить сейв сообщением боту</button>
   </div>
   <div class="dialog-actions"><button class="secondary" data-close="backup-dialog">Закрыть</button></div>
 </dialog>
