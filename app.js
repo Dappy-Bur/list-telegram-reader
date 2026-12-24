@@ -472,24 +472,71 @@ function encodeFile(file) {
     reader.readAsDataURL(file);
   });
 }
+function backupFileName() {
+  return "chitalka-save-" + new Date().toISOString().slice(0, 10) + ".json";
+}
+function backupPickerOptions(name) {
+  return {suggestedName: name, types: [{description: "Сейв читалки", accept: {"application/json": [".json"]}}]};
+}
+async function buildBackup() {
+  const books = await api("/books"), notes = await api("/notes");
+  const entries = [];
+  for (const book of books) entries.push({...book, pdf: await encodeFile(await readBookFile(book.id)), notes: notes.filter(n => n.book_id === book.id)});
+  return new Blob([JSON.stringify({format: "list-backup-v1", books: entries})], {type: "application/json"});
+}
+function showBackupDialog(blob, name) {
+  if (preparedBackup?.url) URL.revokeObjectURL(preparedBackup.url);
+  const url = URL.createObjectURL(blob);
+  preparedBackup = {blob, name, url};
+  $("backup-download").href = url;
+  $("backup-download").download = name;
+  $("backup-filename").textContent = name;
+  $("backup-dialog-hint").textContent = typeof window.showSaveFilePicker === "function"
+    ? "Файл включает книги, обложки, заметки и прогресс чтения. Нажмите кнопку, чтобы выбрать папку и сохранить сейв."
+    : "Файл включает книги, обложки, заметки и прогресс чтения. Нажмите кнопку скачивания. Если Telegram не начнёт загрузку, его встроенный просмотрщик блокирует сохранение файлов.";
+  $("backup-dialog").showModal();
+}
+async function writeBackupToHandle(handle, blob) {
+  const writable = await handle.createWritable();
+  await writable.write(blob);
+  await writable.close();
+}
 $("export-backup").onclick = async () => {
   const button = $("export-backup"); button.disabled = true;
+  const name = backupFileName();
+  let pickerPromise = null;
+  if (typeof window.showSaveFilePicker === "function") {
+    try { pickerPromise = window.showSaveFilePicker(backupPickerOptions(name)); }
+    catch (e) { pickerPromise = Promise.reject(e); }
+  }
   try {
-    const books = await api("/books"), notes = await api("/notes");
-    const entries = [];
-    for (const book of books) entries.push({...book, pdf: await encodeFile(await readBookFile(book.id)), notes: notes.filter(n => n.book_id === book.id)});
-    const blob = new Blob([JSON.stringify({format: "list-backup-v1", books: entries})], {type: "application/json"});
-    if (preparedBackup?.url) URL.revokeObjectURL(preparedBackup.url);
-    const name = "chitalka-save-" + new Date().toISOString().slice(0, 10) + ".json";
-    const url = URL.createObjectURL(blob);
-    preparedBackup = {blob, name, url};
-    $("backup-download").href = url;
-    $("backup-download").download = name;
-    $("backup-filename").textContent = name;
-    $("backup-dialog").showModal();
+    let handle = null;
+    if (pickerPromise) {
+      try { handle = await pickerPromise; }
+      catch (e) {
+        if (e?.name === "AbortError") return;
+        console.warn("Save picker unavailable; showing the download link instead.", e);
+      }
+    }
+    const blob = await buildBackup();
+    if (handle) {
+      await writeBackupToHandle(handle, blob);
+      toast("Сейв сохранён: " + name);
+    } else showBackupDialog(blob, name);
   } catch (e) { report(e); } finally { button.disabled = false; }
 };
-$("backup-download").onclick = () => toast("Если скачивание не началось, нажмите ссылку ещё раз.");
+$("backup-download").onclick = async event => {
+  if (!preparedBackup) { event.preventDefault(); toast("Сначала нажмите «Сделать сейв»."); return; }
+  if (typeof window.showSaveFilePicker !== "function") return;
+  event.preventDefault();
+  try {
+    const handle = await window.showSaveFilePicker(backupPickerOptions(preparedBackup.name));
+    await writeBackupToHandle(handle, preparedBackup.blob);
+    toast("Сейв сохранён: " + preparedBackup.name);
+  } catch (e) {
+    if (e?.name !== "AbortError") { console.error(e); toast("Telegram не открыл окно сохранения. Встроенный просмотрщик может блокировать скачивание файлов."); }
+  }
+};
 $("backup-dialog").addEventListener("close", () => {
   const url = preparedBackup?.url;
   if (url) setTimeout(() => URL.revokeObjectURL(url), 60000);
