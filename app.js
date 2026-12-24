@@ -160,6 +160,7 @@ function renderLibrary() {
 let selectedBook = null, shareFile = null, shareSeq = 0, shareUrl = null;
 let draftCover = null, coverSeq = 0;
 let draftCoverScale = 100, draftCoverX = 50, draftCoverY = 50;
+let cropPointer = null;
 function openBookMenu(book) {
   selectedBook = book; shareFile = null;
   const seq = ++shareSeq;
@@ -183,7 +184,6 @@ function openBookEditor(focusCover = false) {
   draftCoverScale = Number(selectedBook.coverScale) || 100;
   draftCoverX = Number.isFinite(selectedBook.coverX) ? selectedBook.coverX : 50;
   draftCoverY = Number.isFinite(selectedBook.coverY) ? selectedBook.coverY : 50;
-  $("cover-scale").value = draftCoverScale; $("cover-x").value = draftCoverX; $("cover-y").value = draftCoverY;
   ++coverSeq; renderCoverPreview();
   $("book-edit-dialog").showModal();
   if (!focusCover) $("book-title-input").focus();
@@ -192,14 +192,43 @@ function renderCoverPreview() {
   const preview = $("cover-preview"); preview.replaceChildren();
   if (draftCover) {
     const image = el("img", "cover-preview-image"); image.src = draftCover; image.alt = "Обложка";
-    image.style.setProperty("--cover-scale", draftCoverScale / 100);
-    image.style.setProperty("--cover-x", draftCoverX + "%"); image.style.setProperty("--cover-y", draftCoverY + "%"); preview.append(image);
+    const frame = el("div", "cover-crop-frame"); frame.setAttribute("aria-hidden", "true");
+    preview.append(image, frame); image.onload = () => updateCropImage();
   } else preview.append(el("span", "", "Обложка не выбрана"));
   $("remove-cover").disabled = !draftCover;
 }
-$("cover-scale").oninput = e => { draftCoverScale = Number(e.target.value); renderCoverPreview(); };
-$("cover-x").oninput = e => { draftCoverX = Number(e.target.value); renderCoverPreview(); };
-$("cover-y").oninput = e => { draftCoverY = Number(e.target.value); renderCoverPreview(); };
+function updateCropImage() {
+  const stage = $("cover-preview"), image = stage.querySelector(".cover-preview-image"), frame = stage.querySelector(".cover-crop-frame");
+  if (!image || !frame || !image.naturalWidth) return;
+  const x = frame.offsetLeft, y = frame.offsetTop, fw = frame.clientWidth, fh = frame.clientHeight;
+  const ratio = image.naturalWidth / image.naturalHeight;
+  let w = fw, h = fw / ratio;
+  if (h < fh) { h = fh; w = fh * ratio; }
+  w *= draftCoverScale / 100; h *= draftCoverScale / 100;
+  const overflowX = Math.max(0, w - fw), overflowY = Math.max(0, h - fh);
+  image.style.width = w + "px"; image.style.height = h + "px";
+  image.style.left = (x - overflowX * draftCoverX / 100) + "px";
+  image.style.top = (y - overflowY * draftCoverY / 100) + "px";
+  image.dataset.overflowX = overflowX; image.dataset.overflowY = overflowY;
+}
+const cropStage = $("cover-preview");
+cropStage.onpointerdown = e => {
+  if (!draftCover || !e.isPrimary || e.target.closest("button")) return;
+  cropPointer = {id:e.pointerId,x:e.clientX,y:e.clientY}; cropStage.setPointerCapture(e.pointerId); e.preventDefault();
+};
+cropStage.onpointermove = e => {
+  if (!cropPointer || cropPointer.id !== e.pointerId) return;
+  const image = cropStage.querySelector(".cover-preview-image"); if (!image) return;
+  const ox = Number(image.dataset.overflowX), oy = Number(image.dataset.overflowY);
+  if (ox > 0) draftCoverX = Math.max(0, Math.min(100, draftCoverX - (e.clientX-cropPointer.x) / ox * 100));
+  if (oy > 0) draftCoverY = Math.max(0, Math.min(100, draftCoverY - (e.clientY-cropPointer.y) / oy * 100));
+  cropPointer.x=e.clientX; cropPointer.y=e.clientY; updateCropImage();
+};
+cropStage.onpointerup = cropStage.onpointercancel = () => { cropPointer = null; };
+cropStage.onwheel = e => { if (!draftCover) return; e.preventDefault(); draftCoverScale = Math.max(100,Math.min(240,draftCoverScale + (e.deltaY < 0 ? 10 : -10))); updateCropImage(); };
+$("cover-zoom-in").onclick = () => { draftCoverScale = Math.min(240,draftCoverScale+10); updateCropImage(); };
+$("cover-zoom-out").onclick = () => { draftCoverScale = Math.max(100,draftCoverScale-10); updateCropImage(); };
+$("cover-reset").onclick = () => { draftCoverScale=100; draftCoverX=50; draftCoverY=50; updateCropImage(); };
 async function prepareCover(file) {
   if (!file || !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024)
     throw new Error("Выберите JPG, PNG или WebP до 10 МБ.");
