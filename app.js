@@ -160,7 +160,9 @@ function renderLibrary() {
 let selectedBook = null, shareFile = null, shareSeq = 0, shareUrl = null;
 let draftCover = null, coverSeq = 0;
 let draftCoverScale = 100, draftCoverX = 50, draftCoverY = 50;
-let cropPointer = null;
+const cropPointers = new Map();
+let cropGesture = null;
+let preparedBackup = null;
 function openBookMenu(book) {
   selectedBook = book; shareFile = null;
   const seq = ++shareSeq;
@@ -214,21 +216,63 @@ function updateCropImage() {
   image.style.top = (y - overflowY * draftCoverY / 100) + "px";
   image.dataset.overflowX = overflowX; image.dataset.overflowY = overflowY;
 }
+function setCropTransformAt(scale, clientX, clientY, anchorX, anchorY) {
+  const stage = $("cover-preview"), image = stage.querySelector(".cover-preview-image"), frame = stage.querySelector(".cover-crop-frame");
+  if (!image || !frame || !image.naturalWidth) return;
+  const oldRect = image.getBoundingClientRect(), frameRect = frame.getBoundingClientRect();
+  const x = Number.isFinite(clientX) ? clientX : frameRect.left + frameRect.width / 2;
+  const y = Number.isFinite(clientY) ? clientY : frameRect.top + frameRect.height / 2;
+  const sourceX = Number.isFinite(anchorX) ? anchorX : Math.max(0, Math.min(1, (x - oldRect.left) / oldRect.width));
+  const sourceY = Number.isFinite(anchorY) ? anchorY : Math.max(0, Math.min(1, (y - oldRect.top) / oldRect.height));
+  draftCoverScale = Math.max(100, Math.min(240, scale));
+  updateCropImage();
+  const nextRect = image.getBoundingClientRect(), nextFrame = frame.getBoundingClientRect();
+  const overflowX = Math.max(0, nextRect.width - nextFrame.width), overflowY = Math.max(0, nextRect.height - nextFrame.height);
+  if (overflowX) draftCoverX = Math.max(0, Math.min(100, (nextFrame.left - (x - sourceX * nextRect.width)) / overflowX * 100));
+  if (overflowY) draftCoverY = Math.max(0, Math.min(100, (nextFrame.top - (y - sourceY * nextRect.height)) / overflowY * 100));
+  updateCropImage();
+}
+function startCropGesture() {
+  const points = [...cropPointers.entries()].slice(0, 2);
+  if (!points.length) { cropGesture = null; return; }
+  if (points.length === 1) {
+    const [id, point] = points[0]; cropGesture = {type: "pan", id, x: point.x, y: point.y}; return;
+  }
+  const [[id1, a], [id2, b]] = points;
+  const image = $("cover-preview").querySelector(".cover-preview-image");
+  if (!image) { cropGesture = null; return; }
+  const rect = image.getBoundingClientRect(), centerX = (a.x + b.x) / 2, centerY = (a.y + b.y) / 2;
+  cropGesture = {type: "pinch", ids: [id1, id2], distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    scale: draftCoverScale, anchorX: Math.max(0, Math.min(1, (centerX - rect.left) / rect.width)),
+    anchorY: Math.max(0, Math.min(1, (centerY - rect.top) / rect.height))};
+}
 const cropStage = $("cover-preview");
 cropStage.onpointerdown = e => {
-  if (!draftCover || !e.isPrimary || e.target.closest("button")) return;
-  cropPointer = {id:e.pointerId,x:e.clientX,y:e.clientY}; cropStage.setPointerCapture(e.pointerId); e.preventDefault();
+  if (!draftCover || (e.pointerType === "mouse" && e.button !== 0)) return;
+  cropPointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  cropStage.setPointerCapture(e.pointerId); startCropGesture(); e.preventDefault();
 };
 cropStage.onpointermove = e => {
-  if (!cropPointer || cropPointer.id !== e.pointerId) return;
+  if (!cropPointers.has(e.pointerId)) return;
+  cropPointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (cropGesture?.type === "pinch" && cropGesture.ids.every(id => cropPointers.has(id))) {
+    const a = cropPointers.get(cropGesture.ids[0]), b = cropPointers.get(cropGesture.ids[1]);
+    const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    setCropTransformAt(cropGesture.scale * distance / cropGesture.distance, (a.x + b.x) / 2, (a.y + b.y) / 2,
+      cropGesture.anchorX, cropGesture.anchorY);
+    e.preventDefault(); return;
+  }
+  if (cropGesture?.type !== "pan" || cropGesture.id !== e.pointerId) return;
   const image = cropStage.querySelector(".cover-preview-image"); if (!image) return;
   const ox = Number(image.dataset.overflowX), oy = Number(image.dataset.overflowY);
-  if (ox > 0) draftCoverX = Math.max(0, Math.min(100, draftCoverX - (e.clientX-cropPointer.x) / ox * 100));
-  if (oy > 0) draftCoverY = Math.max(0, Math.min(100, draftCoverY - (e.clientY-cropPointer.y) / oy * 100));
-  cropPointer.x=e.clientX; cropPointer.y=e.clientY; updateCropImage();
+  if (ox > 0) draftCoverX = Math.max(0, Math.min(100, draftCoverX - (e.clientX - cropGesture.x) / ox * 100));
+  if (oy > 0) draftCoverY = Math.max(0, Math.min(100, draftCoverY - (e.clientY - cropGesture.y) / oy * 100));
+  cropGesture.x = e.clientX; cropGesture.y = e.clientY; updateCropImage(); e.preventDefault();
 };
-cropStage.onpointerup = cropStage.onpointercancel = () => { cropPointer = null; };
-cropStage.onwheel = e => { if (!draftCover) return; e.preventDefault(); draftCoverScale = Math.max(100,Math.min(240,draftCoverScale + (e.deltaY < 0 ? 10 : -10))); updateCropImage(); };
+function endCropPointer(e) { cropPointers.delete(e.pointerId); startCropGesture(); }
+cropStage.onpointerup = cropStage.onpointercancel = endCropPointer;
+cropStage.onwheel = e => { if (!draftCover) return; e.preventDefault(); setCropTransformAt(draftCoverScale + (e.deltaY < 0 ? 10 : -10), e.clientX, e.clientY); };
+cropStage.ondblclick = e => { if (draftCover) { e.preventDefault(); setCropTransformAt(draftCoverScale + 10, e.clientX, e.clientY); } };
 $("cover-zoom-in").onclick = () => { draftCoverScale = Math.min(240,draftCoverScale+10); updateCropImage(); };
 $("cover-zoom-out").onclick = () => { draftCoverScale = Math.max(100,draftCoverScale-10); updateCropImage(); };
 $("cover-reset").onclick = () => { draftCoverScale=100; draftCoverX=50; draftCoverY=50; updateCropImage(); };
@@ -435,10 +479,38 @@ $("export-backup").onclick = async () => {
     const entries = [];
     for (const book of books) entries.push({...book, pdf: await encodeFile(await readBookFile(book.id)), notes: notes.filter(n => n.book_id === book.id)});
     const blob = new Blob([JSON.stringify({format: "list-backup-v1", books: entries})], {type: "application/json"});
-    const url = URL.createObjectURL(blob), link = document.createElement("a");
-    link.href = url; link.download = "list-backup-" + new Date().toISOString().slice(0, 10) + ".json";
-    link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
-    toast("Копия подготовлена.");
+    preparedBackup = {blob, name: "chitalka-save-" + new Date().toISOString().slice(0, 10) + ".json"};
+    const serverlessReady = typeof tg?.Serverless?.call === "function";
+    const tooLarge = blob.size > 48 * 1024 * 1024;
+    $("backup-send").disabled = !serverlessReady || tooLarge;
+    $("backup-dialog-hint").textContent = !serverlessReady
+      ? "Сейв содержит книги, заметки и прогресс. Для отправки в чат нужно подключить Telegram Serverless; скачивание на устройство уже доступно."
+      : tooLarge
+        ? "Сейв готов к скачиванию. Его размер превышает лимит отправки в чат бота (48 МБ)."
+        : "Сейв содержит книги, заметки, обложки и прогресс чтения. Выберите способ сохранения.";
+    $("backup-dialog").showModal();
+  } catch (e) { report(e); } finally { button.disabled = false; }
+};
+$("backup-download").onclick = () => {
+  if (!preparedBackup) return;
+  const url = URL.createObjectURL(preparedBackup.blob), link = document.createElement("a");
+  link.href = url; link.download = preparedBackup.name; link.hidden = true;
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  $("backup-dialog").close();
+  toast("Сейв скачивается на устройство. Затем его можно выбрать через «Восстановить копию».");
+};
+$("backup-send").onclick = async () => {
+  if (!preparedBackup) return;
+  if (typeof tg?.Serverless?.call !== "function") { toast("Отправка в чат пока не подключена."); return; }
+  const button = $("backup-send"); button.disabled = true;
+  try {
+    const contents = await preparedBackup.blob.text();
+    await new Promise((resolve, reject) => tg.Serverless.call("sendBackup", {
+      filename: preparedBackup.name, contents
+    }, (error, result) => error ? reject(new Error(error.message || "Не удалось отправить сейв.")) : resolve(result)));
+    $("backup-dialog").close();
+    toast("Сейв отправлен сообщением в чат бота.");
   } catch (e) { report(e); } finally { button.disabled = false; }
 };
 $("import-backup").onclick = () => $("backup-input").click();
