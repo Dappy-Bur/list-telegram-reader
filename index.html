@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#f6effc">
   <title>Читалка — книги и заметки</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./style.css?v=13">
-  <script type="module" src="./app.js?v=13"></script>
+  <link rel="stylesheet" href="./style.css?v=14">
+  <script type="module" src="./app.js?v=14"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -117,6 +117,10 @@
       <button id="hide-chrome" class="chrome-button" aria-label="Скрыть панели" title="Скрыть панели"><svg class="icon"><use href="#i-down"/></svg></button>
     </div>
     <div id="reader-progress" class="reader-progress" role="progressbar" aria-label="Прогресс чтения" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+    <div id="reading-nudge" class="reading-nudge" role="status" aria-live="polite" hidden>
+      <span id="reading-nudge-text"></span>
+      <button id="reading-nudge-close" type="button" aria-label="Закрыть уведомление" title="Закрыть">×</button>
+    </div>
     <button id="show-chrome" class="show-chrome" aria-label="Показать панели" title="Показать панели"><svg class="icon"><use href="#i-up"/></svg></button>
   </section>
 </main>
