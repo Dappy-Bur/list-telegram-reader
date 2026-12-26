@@ -163,6 +163,126 @@ let draftCoverScale = 100, draftCoverX = 50, draftCoverY = 50;
 const cropPointers = new Map();
 let cropGesture = null;
 let preparedBackup = null;
+const readingNudgePhrases = [
+  "Ты сегодня отлично справилась.",
+  "У тебя здорово получается — продолжай в том же духе.",
+  "Я восхищаюсь твоим упорством.",
+  "Ты умеешь находить выход даже из сложных ситуаций.",
+  "У тебя замечательный вкус.",
+  "Ты очень внимательная и чуткая.",
+  "С тобой рядом всё становится спокойнее.",
+  "Ты правда многого добилась — гордись собой.",
+  "У тебя прекрасное чувство юмора.",
+  "Ты умеешь поддержать именно тогда, когда это нужно.",
+  "В тебе много внутренней силы.",
+  "Ты невероятно талантливая.",
+  "Мне нравится, как ты смотришь на мир.",
+  "Ты делаешь этот день чуточку лучше.",
+  "У тебя доброе сердце.",
+  "Ты смелее, чем сама иногда думаешь.",
+  "Ты умеешь вдохновлять.",
+  "У тебя получается даже то, что сначала казалось трудным.",
+  "Ты очень искренняя — это ценно.",
+  "Я замечаю, сколько старания ты вкладываешь.",
+  "Ты красивая и внутри, и снаружи.",
+  "Мне нравится твоя уверенность.",
+  "Ты умеешь делать обычные моменты особенными.",
+  "С тобой приятно говорить обо всём.",
+  "Ты заслуживаешь похвалы за то, какая ты есть.",
+  "Я очень рад, что ты есть в моей жизни.",
+  "Думаю о тебе и улыбаюсь.",
+  "Рядом с тобой мне хорошо.",
+  "Ты — мой любимый человек.",
+  "Даже обычный день становится лучше, когда я слышу тебя.",
+  "Я скучаю по тебе, даже если мы недавно виделись.",
+  "Хочу обнять тебя и никуда не отпускать.",
+  "Спасибо, что делишь со мной свои дни.",
+  "Мне нравится быть рядом с тобой.",
+  "Ты делаешь мою жизнь теплее.",
+  "Я люблю твой смех.",
+  "С тобой мне можно быть собой.",
+  "Ты — моё самое приятное уведомление.",
+  "Мне повезло встретить тебя.",
+  "Хочу, чтобы ты знала: я всегда на твоей стороне.",
+  "Обнимаю тебя мысленно.",
+  "Ты сегодня уже успела стать причиной моей улыбки.",
+  "Мне нравится заботиться о тебе.",
+  "Я выбирал бы тебя снова и снова.",
+  "Пусть у тебя будет хороший день — ты этого заслуживаешь.",
+  "Мне спокойно от одной мысли о тебе.",
+  "Ты для меня очень важна.",
+  "Хотел бы сейчас оказаться рядом.",
+  "Я люблю наши маленькие общие моменты.",
+  "Просто напоминаю: я тебя люблю.",
+  "Здорово, что ты нашла время для книги.",
+  "Ещё одна страница — и ты ближе к финалу.",
+  "Ты отлично продвигаешься!",
+  "Мне нравится, как ты погружаешься в историю.",
+  "Сегодня ты подарила себе немного времени на чтение — это здорово.",
+  "Книга явно попала тебе в настроение.",
+  "Ты читаешь с таким увлечением — это здорово видеть.",
+  "Отличный выбор книги!",
+  "Ты уже прошла большой путь в этой истории.",
+  "Каждая прочитанная страница — маленькая победа.",
+  "Классно, что ты не бросаешь историю на полпути.",
+  "Твоё любопытство к новым историям вдохновляет.",
+  "Ты умеешь по-настоящему переживать за героев.",
+  "Хорошее чтение — отличный способ отдохнуть.",
+  "Ещё немного — и узнаешь, чем всё закончится."
+];
+let readingNudgeTimer = null, readingNudgeCloseTimer = null;
+let readingActiveSince = 0, readingActiveElapsed = 0, readingNudgePages = 0, lastReadingNudge = "";
+
+function readingClockActive() {
+  return state.view === "reader" && !document.hidden && $("settings-panel").hidden && !document.querySelector("dialog[open]");
+}
+function startReadingNudgeSession() {
+  clearInterval(readingNudgeTimer);
+  readingActiveElapsed = 0;
+  readingNudgePages = 0;
+  readingActiveSince = readingClockActive() ? Date.now() : 0;
+  readingNudgeTimer = setInterval(syncReadingNudgeClock, 1000);
+  hideReadingNudge();
+}
+function stopReadingNudgeSession() {
+  clearInterval(readingNudgeTimer);
+  readingNudgeTimer = null;
+  readingActiveSince = 0;
+  hideReadingNudge();
+}
+function syncReadingNudgeClock() {
+  const now = Date.now(), active = readingClockActive();
+  if (active && !readingActiveSince) readingActiveSince = now;
+  if (!active && readingActiveSince) {
+    readingActiveElapsed += now - readingActiveSince;
+    readingActiveSince = 0;
+  }
+  const elapsed = readingActiveElapsed + (active && readingActiveSince ? now - readingActiveSince : 0);
+  if (active && elapsed >= 10 * 60 * 1000) showReadingNudge();
+}
+function recordReadingTurn() {
+  readingNudgePages++;
+  if (readingNudgePages >= 20) showReadingNudge();
+}
+function showReadingNudge() {
+  const now = Date.now();
+  readingActiveElapsed = 0;
+  readingNudgePages = 0;
+  readingActiveSince = readingClockActive() ? now : 0;
+  const choices = readingNudgePhrases.filter(phrase => phrase !== lastReadingNudge);
+  const phrase = choices[Math.floor(Math.random() * choices.length)];
+  lastReadingNudge = phrase;
+  $("reading-nudge-text").textContent = phrase;
+  $("reading-nudge").hidden = false;
+  clearTimeout(readingNudgeCloseTimer);
+  readingNudgeCloseTimer = setTimeout(hideReadingNudge, 15000);
+}
+function hideReadingNudge() {
+  clearTimeout(readingNudgeCloseTimer);
+  readingNudgeCloseTimer = null;
+  if ($("reading-nudge")) $("reading-nudge").hidden = true;
+}
+$("reading-nudge-close").onclick = hideReadingNudge;
 function openBookMenu(book) {
   selectedBook = book; shareFile = null;
   const seq = ++shareSeq;
@@ -363,6 +483,7 @@ async function loadLibrary() {
 }
 async function goLibrary() {
   clearTimeout(tapTimer); clearTimeout(chromeTimer);
+  stopReadingNudgeSession();
   state.openSeq++;
   state.renderSeq++;
   if (state.renderTask) { try { state.renderTask.cancel(); } catch (_) {} state.renderTask = null; }
@@ -377,6 +498,7 @@ async function goLibrary() {
 }
 async function goNotes() {
   clearTimeout(tapTimer); clearTimeout(chromeTimer);
+  stopReadingNudgeSession();
   if (state.view === "reader") {
     state.openSeq++; state.renderSeq++;
     if (state.renderTask) { try { state.renderTask.cancel(); } catch (_) {} state.renderTask = null; }
@@ -594,6 +716,7 @@ async function openBook(id, requestedPage = null) {
   $("settings-panel").hidden = true;
   $("settings-toggle").setAttribute("aria-expanded", "false");
   show("reader");
+  startReadingNudgeSession();
   $("reading-surface").scrollTop = 0;
   $("reading-surface").scrollLeft = 0;
   applySettings();
@@ -664,6 +787,7 @@ function setTextColumn(index) {
 }
 async function turnPage(direction) {
   const columns = textColumns();
+  if (direction > 0 && (columns.current < columns.total - 1 || state.page < (state.book?.pages || 0))) recordReadingTurn();
   if (direction > 0 && columns.current < columns.total - 1) {
     setTextColumn(columns.current + 1); return;
   }
@@ -876,7 +1000,10 @@ function flushSettings() {
     api("/settings", {...json("PATCH", values), keepalive: true})
   ).catch(report);
 }
-document.addEventListener("visibilitychange", () => { if (document.hidden) flushSettings(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) flushSettings();
+  syncReadingNudgeClock();
+});
 window.addEventListener("pagehide", flushSettings);
 function toggleUiTheme() {
   state.settings.uiTheme = state.settings.uiTheme === "dark" ? "light" : "dark";
