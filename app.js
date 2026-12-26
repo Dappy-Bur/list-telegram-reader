@@ -275,7 +275,7 @@ function showReadingNudge() {
   $("reading-nudge-text").textContent = phrase;
   $("reading-nudge").hidden = false;
   clearTimeout(readingNudgeCloseTimer);
-  readingNudgeCloseTimer = setTimeout(hideReadingNudge, 15000);
+  readingNudgeCloseTimer = setTimeout(hideReadingNudge, 6000);
 }
 function hideReadingNudge() {
   clearTimeout(readingNudgeCloseTimer);
@@ -787,8 +787,8 @@ function setTextColumn(index) {
 }
 async function turnPage(direction) {
   const columns = textColumns();
-  if (direction > 0 && (columns.current < columns.total - 1 || state.page < (state.book?.pages || 0))) recordReadingTurn();
   if (direction > 0 && columns.current < columns.total - 1) {
+    recordReadingTurn();
     setTextColumn(columns.current + 1); return;
   }
   if (direction < 0 && columns.current > 0) {
@@ -802,6 +802,7 @@ async function goPage(page, segment = "first") {
   if (!state.book || (!state.pdf && !state.textPages)) return;
   page = Math.max(1, Math.min(state.book.pages, Math.trunc(Number(page) || 1)));
   if (page === state.page) { updateControls(); return; }
+  if (page > state.page) recordReadingTurn();
   state.page = page;
   $("reading-surface").scrollTop = 0;
   $("reading-surface").scrollLeft = 0;
